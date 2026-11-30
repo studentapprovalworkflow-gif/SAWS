@@ -1043,7 +1043,7 @@ export default function Overview() {
                           {workflow}
                         </th>
                       ))}
-                      <th rowSpan={2} className="h-8 border-b border-ink-100 bg-white px-2 py-0 text-center font-medium">
+                      <th rowSpan={2} className="h-16 whitespace-nowrap align-middle border-b border-ink-100 bg-white px-2 py-0 text-center font-medium">
                         Grand Total
                       </th>
                     </tr>
