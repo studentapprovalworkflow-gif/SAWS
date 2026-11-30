@@ -24,6 +24,7 @@ the final approver; Head Office approving is not enough to unlock it.
 from datetime import datetime
 
 import config
+from rejection_history import get_rejection_history_
 
 # Every status a record can be in BEFORE Head Office has actually
 # made a decision (approve/reject) on it - includes PENDING_HEAD_OFFICE
@@ -101,6 +102,25 @@ def is_manager_editable_stage_(row_or_status):
         return config.ROLE_MANAGER in get_rejected_roles_(row)
     first_submission_stages = (config.STATUS_PENDING_HOF_MANAGER, config.STATUS_WAITING_FOR_MANAGER)
     return status in first_submission_stages and not row.get('Reason (Manager)')
+
+
+def is_admin_rejection_attention_(role, row):
+    """Roles whose reasons still need resubmission after Admin's full reset."""
+    status = row.get('Status')
+    if row.get('Last Rejected Stage') != 'Admin' or status not in {
+        config.STATUS_PENDING_SCM,
+        config.STATUS_PENDING_HOF_MANAGER,
+        config.STATUS_WAITING_FOR_HOF,
+        config.STATUS_WAITING_FOR_MANAGER,
+    }:
+        return False
+    if role == config.ROLE_SCM:
+        return status == config.STATUS_PENDING_SCM
+    if role == config.ROLE_HOF:
+        return not row.get('Reason (HOF)')
+    if role == config.ROLE_MANAGER:
+        return not row.get('Reason (Manager)')
+    return False
 
 
 def is_head_office_editable_stage_(status):
@@ -190,6 +210,7 @@ def filter_student_row_for_role_(row, user):
     is allowed to see.
     """
     out = {col: row.get(col) for col in config.STUDENT_COLUMNS}
+    out[config.REJECTION_HISTORY_COLUMN] = get_rejection_history_(row)
     out['Current Stage'] = current_stage_label_(row)
     out['Rejected Roles List'] = get_rejected_roles_(row)
     out['SCM Screenshot Uploaded'] = bool(row.get(config.SCREENSHOT_FIELD_SCM))
@@ -234,20 +255,11 @@ def filter_student_row_for_role_(row, user):
         # does NOT unlock it - Admin is the final approver.
         if not (editable or is_admin_final_approved_(row)):
             out['Reason (SCM)'] = ''
-        # The rejection reason itself is only meaningful - and only
-        # shown - to the role Head Office actually flagged.
-        was_rejected_for_me = config.ROLE_SCM in get_rejected_roles_(row)
-        if not was_rejected_for_me:
-            out.pop('Last Rejection Reason', None)
-            out.pop('Last Rejected By', None)
-            out.pop('Last Rejected Stage', None)
-            out.pop('Last Rejected Date', None)
         return out
 
     if role == config.ROLE_HOF:
         # Narrow view: student identity/contact + timing + current stage only.
         editable = is_hof_editable_stage_(row)
-        was_rejected_for_me = config.ROLE_HOF in get_rejected_roles_(row)
         return {
             'Sl No': row.get('Sl No'),
             'MID': row.get('MID'),
@@ -273,16 +285,18 @@ def filter_student_row_for_role_(row, user):
             'Confirmed Reason': (row.get('Reason (HOF)') or '') if editable else '',
             'HOF Updated Date': row.get('HOF Updated Date') or '',
             'HOF Screenshot Uploaded': bool(row.get(config.SCREENSHOT_FIELD_HOF)),
-            'Last Rejection Reason': row.get('Last Rejection Reason') if was_rejected_for_me else '',
-            'Last Rejected Date': row.get('Last Rejected Date') if was_rejected_for_me else '',
+            'Last Rejection Reason': row.get('Last Rejection Reason') or '',
+            'Last Rejected By': row.get('Last Rejected By') or '',
+            'Last Rejected Stage': row.get('Last Rejected Stage') or '',
+            'Last Rejected Date': row.get('Last Rejected Date') or '',
+            config.REJECTION_HISTORY_COLUMN: out[config.REJECTION_HISTORY_COLUMN],
             'canEdit': editable,
-            'Awaiting My Action': editable,
+            'Awaiting My Action': editable or is_admin_rejection_attention_(role, row),
         }
 
     if role == config.ROLE_MANAGER:
         # Narrow view: mirrors HOF above. Sees a 'Verified Reason' field.
         editable = is_manager_editable_stage_(row)
-        was_rejected_for_me = config.ROLE_MANAGER in get_rejected_roles_(row)
         return {
             'Sl No': row.get('Sl No'),
             'MID': row.get('MID'),
@@ -309,10 +323,13 @@ def filter_student_row_for_role_(row, user):
             'Verified Reason': (row.get('Reason (Manager)') or '') if editable else '',
             'Manager Updated Date': row.get('Manager Updated Date') or '',
             'Manager Screenshot Uploaded': bool(row.get(config.SCREENSHOT_FIELD_MANAGER)),
-            'Last Rejection Reason': row.get('Last Rejection Reason') if was_rejected_for_me else '',
-            'Last Rejected Date': row.get('Last Rejected Date') if was_rejected_for_me else '',
+            'Last Rejection Reason': row.get('Last Rejection Reason') or '',
+            'Last Rejected By': row.get('Last Rejected By') or '',
+            'Last Rejected Stage': row.get('Last Rejected Stage') or '',
+            'Last Rejected Date': row.get('Last Rejected Date') or '',
+            config.REJECTION_HISTORY_COLUMN: out[config.REJECTION_HISTORY_COLUMN],
             'canEdit': editable,
-            'Awaiting My Action': editable,
+            'Awaiting My Action': editable or is_admin_rejection_attention_(role, row),
         }
 
     # Unknown role: return nothing but the bare identifiers.

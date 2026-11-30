@@ -27,6 +27,7 @@ from filters import (
     is_scm_editable_stage_, is_hof_editable_stage_, is_manager_editable_stage_,
     filter_student_rows_for_user_, get_rejected_roles_,
 )
+from rejection_history import record_rejection_
 
 
 def _days_since(date_str):
@@ -105,6 +106,7 @@ def submit_student_entry_(user, payload):
         'Last Rejected Stage': '',
         'Last Rejected Date': '',
         'Rejected Roles': '',
+        config.REJECTION_HISTORY_COLUMN: [],
     }
 
     append_row_(config.SHEET_RESPONSE, row)
@@ -425,16 +427,21 @@ def head_office_reject_(user, mid, rejection_reason, rejected_roles, browser):
     if not roles:
         raise ApiError('BAD_REQUEST')  # Head Office must name at least one role
 
+    now = now_iso_()
     update_row_fields_(config.SHEET_RESPONSE, row['__row'], {
         'Status': config.STATUS_PENDING_CORRECTION,
         'Head Office Decision': 'REJECTED',
         'Head Office Name': user['name'],
-        'Head Office Date': now_iso_(),
+        'Head Office Date': now,
         'Rejected Roles': ','.join(roles),
         'Last Rejection Reason': rejection_reason,
         'Last Rejected By': user['name'],
         'Last Rejected Stage': 'Head Office',
-        'Last Rejected Date': now_iso_(),
+        'Last Rejected Date': now,
+        config.REJECTION_HISTORY_COLUMN: record_rejection_(
+            row, user['name'], config.ROLE_HEAD_OFFICE, rejection_reason, now,
+            for_roles=roles,
+        ),
     })
 
     log_audit_(
@@ -655,11 +662,12 @@ def reject_student_entry_(user, mid, rejection_reason, browser):
     if row.get('Status') != config.STATUS_PENDING_ADMIN:
         raise ApiError('AUTH_FORBIDDEN')
 
+    now = now_iso_()
     update_row_fields_(config.SHEET_RESPONSE, row['__row'], {
         'Status': config.STATUS_PENDING_SCM,
         'Admin Approval': 'REJECTED',
         'Admin Name': user['name'],
-        'Approval Date': now_iso_(),
+        'Approval Date': now,
         'Reason (HOF)': '',
         'HOF Updated Date': '',
         'Reason (Manager)': '',
@@ -668,7 +676,10 @@ def reject_student_entry_(user, mid, rejection_reason, browser):
         'Last Rejection Reason': rejection_reason,
         'Last Rejected By': user['name'],
         'Last Rejected Stage': 'Admin',
-        'Last Rejected Date': now_iso_(),
+        'Last Rejected Date': now,
+        config.REJECTION_HISTORY_COLUMN: record_rejection_(
+            row, user['name'], config.ROLE_ADMIN, rejection_reason, now
+        ),
     })
 
     log_audit_(user['email'], 'REJECT', f"Admin rejected student {mid}: {rejection_reason}", row['Branch'], browser)

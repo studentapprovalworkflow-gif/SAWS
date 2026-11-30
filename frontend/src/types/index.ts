@@ -31,6 +31,14 @@ export const STATUS_LABELS: Record<StudentStatus, string> = {
 /** The 3 roles Head Office can flag, individually, on a rejection. */
 export type CorrectableRole = 'SCM' | 'HOF' | 'Manager';
 
+export interface RejectionHistoryEntry {
+  rejectedAt: string;
+  rejectedBy: string;
+  rejectedRole: string;
+  forRoles?: string[];
+  reason: string;
+}
+
 export interface StudentEntry {
   'Sl No': number;
   Branch: string;
@@ -88,6 +96,7 @@ export interface StudentEntry {
   'Last Rejected By'?: string;
   'Last Rejected Stage'?: 'Head Office' | 'Admin' | '';
   'Last Rejected Date'?: string;
+  'Rejection History'?: RejectionHistoryEntry[];
   /** Comma-separated raw value from the sheet, e.g. "HOF,Manager". Prefer the List version below. */
   'Rejected Roles'?: string;
   /** Which role(s) Head Office flagged on the most recent rejection and still owe a corrected reason. */
@@ -152,6 +161,7 @@ export type DashboardWorkflow = 'Discontinue' | 'Inactive' | 'Transfer';
 export interface DailyWorkflowCounts {
   active: number;
   approved: number;
+  rejected: number;
   total: number;
 }
 
@@ -165,7 +175,13 @@ export interface StatusCount {
   count: number;
 }
 
-export interface WorkflowSummary { workflow: string; pending: number; approved: number; total: number; }
+export interface WorkflowSummary {
+  workflow: string;
+  active: number;
+  approved: number;
+  rejected: number;
+  total: number;
+}
 
 export interface DashboardData {
   scope?: { branch: string; global: boolean };
@@ -339,6 +355,7 @@ export interface InactiveEntry {
   'Last Rejected By'?: string;
   'Last Rejected Stage'?: string;
   'Last Rejected Date'?: string;
+  'Rejection History'?: RejectionHistoryEntry[];
   canHeadOfficeApprove?: boolean;
   canHeadOfficeReject?: boolean;
   canAdminApprove?: boolean;
@@ -372,6 +389,7 @@ export interface TransferEntry {
   'Entry Date'?: string; 'Head Office Decision'?: string; 'Head Office Name'?: string; 'Head Office Date'?: string;
   'Admin Approval'?: string; 'Admin Name'?: string; 'Approval Date'?: string;
   'Last Rejection Reason'?: string; 'Last Rejected By'?: string; 'Last Rejected Stage'?: string; 'Last Rejected Date'?: string;
+  'Rejection History'?: RejectionHistoryEntry[];
   canHeadOfficeApprove?: boolean; canHeadOfficeReject?: boolean; canAdminApprove?: boolean; canAdminReject?: boolean; canDelete?: boolean; canAdminEdit?: boolean;
 }
 export interface TransferListResult { total: number; page: number; pageSize: number; rows: TransferEntry[]; }

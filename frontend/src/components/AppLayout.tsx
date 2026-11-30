@@ -44,7 +44,7 @@ type ThemeTransitionDocument = Document & {
 function CountBadge({ count }: { count: number }) {
   if (count <= 0) return null;
   return (
-    <span className="ml-auto min-w-[1.5rem] rounded-full bg-red-600 px-1.5 py-0.5 text-center text-[10px] font-semibold text-white shadow-sm" aria-label={`${count} pending`}>
+    <span className="ml-auto min-w-[1.5rem] rounded-full bg-red-600 px-1.5 py-0.5 text-center text-[10px] font-semibold text-white shadow-sm" aria-label={`${count} active`}>
       {count}
     </span>
   );
@@ -274,11 +274,11 @@ export default function AppLayout() {
     queryFn: () => callApi<DashboardData>('dashboard.get'),
     enabled: !!user
   });
-  const workflowPendingCounts = dashboardQuery.data?.charts.workflowComparison ?? [];
+  const workflowActiveCounts = dashboardQuery.data?.charts.workflowComparison ?? [];
   const activeCounts: ActiveCounts = {
-    discontinue: workflowPendingCounts.find((workflow) => workflow.workflow === 'Discontinue')?.pending ?? 0,
-    inactive: workflowPendingCounts.find((workflow) => workflow.workflow === 'Inactive')?.pending ?? 0,
-    transfer: workflowPendingCounts.find((workflow) => workflow.workflow === 'Transfer')?.pending ?? 0
+    discontinue: workflowActiveCounts.find((workflow) => workflow.workflow === 'Discontinue')?.active ?? 0,
+    inactive: workflowActiveCounts.find((workflow) => workflow.workflow === 'Inactive')?.active ?? 0,
+    transfer: workflowActiveCounts.find((workflow) => workflow.workflow === 'Transfer')?.active ?? 0
   };
 
   const pageTitle =

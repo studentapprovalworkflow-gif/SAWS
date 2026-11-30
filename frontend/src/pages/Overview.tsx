@@ -285,6 +285,7 @@ export default function Overview() {
   // to their own branch and can filter workflows and dates.
   const hasFullVisibility = user?.role === 'Admin' || user?.role === 'Head Office';
   const canDownloadData = user?.role === 'Admin' || user?.role === 'Head Office' || user?.role === 'SCM';
+  const visibleCardDefs = CARD_DEFS.filter(({ key }) => key !== 'rejected' || hasFullVisibility);
 
   const [savedFilters] = useState(readOverviewFilters);
   const [branchFilters, setBranchFilters] = useState(savedFilters.branches);
@@ -308,6 +309,8 @@ export default function Overview() {
   const [conversionTarget, setConversionTarget] = useState<ConvertibleInactiveStudent | null>(null);
   const [conversionStep, setConversionStep] = useState<'details' | 'verify' | 'reason'>('details');
   const [conversionMid, setConversionMid] = useState('');
+  const tableWorkflows = (['Discontinue', 'Inactive', 'Transfer'] as const)
+    .filter((workflow) => !workflowFilters.length || workflowFilters.includes(workflow));
   const [conversionFields, setConversionFields] = useState<InactiveConversionFields>(EMPTY_CONVERSION_FIELDS);
   const [conversionScreenshots, setConversionScreenshots] = useState<File[]>([]);
   const [conversionScreenshotPreviews, setConversionScreenshotPreviews] = useState<string[]>([]);
@@ -641,9 +644,9 @@ export default function Overview() {
     try {
       const base = `sdms_dashboard_${new Date().toISOString().slice(0, 10)}`;
       const rows = [
-        ...CARD_DEFS.map(({ key, label }) => ({ Section: 'KPI', Item: label, Pending: '', Approved: '', Total: String(data.cards[key]) })),
-        ...data.charts.workflowComparison.map((w) => ({ Section: 'Workflow', Item: w.workflow, Pending: String(w.pending), Approved: String(w.approved), Total: String(w.total) })),
-        ...data.charts.branchComparison.map((b) => ({ Section: 'Branch', Item: b.branch, Pending: String(b.pending), Approved: String(b.approved), Total: String(b.total) }))
+        ...visibleCardDefs.map(({ key, label }) => ({ Section: 'KPI', Item: label, Pending: '', Active: '', Approved: '', Rejected: '', Total: String(data.cards[key]) })),
+        ...data.charts.workflowComparison.map((w) => ({ Section: 'Workflow', Item: w.workflow, Pending: '', Active: String(w.active), Approved: String(w.approved), Rejected: hasFullVisibility ? String(w.rejected) : '', Total: String(w.total) })),
+        ...data.charts.branchComparison.map((b) => ({ Section: 'Branch', Item: b.branch, Pending: String(b.pending), Active: '', Approved: String(b.approved), Rejected: '', Total: String(b.total) }))
       ];
       if (format === 'csv') {
         const headers = Object.keys(rows[0]);
@@ -966,8 +969,8 @@ export default function Overview() {
 
         {data && (
           <>
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-            {CARD_DEFS.map(({ key, label, accent, tint, icon: Icon }) => (
+          <div className={`grid grid-cols-2 md:grid-cols-3 ${hasFullVisibility ? 'lg:grid-cols-6' : 'lg:grid-cols-5'} gap-4`}>
+            {visibleCardDefs.map(({ key, label, accent, tint, icon: Icon }) => (
               hasFullVisibility ? (
                 <button
                   key={key}
@@ -1005,13 +1008,18 @@ export default function Overview() {
               {data.charts.workflowComparison.map((w) => (
                 <div key={w.workflow} className="bg-white rounded-lg border border-ink-100 shadow-panel p-4">
                   <p className="text-sm font-medium">{w.workflow}</p>
-                  <div className="grid grid-cols-3 gap-2 mt-3 text-center">
-                    <button type="button" onClick={() => openWorkflowPage(w.workflow, 'active')} aria-label={`Open ${w.workflow} pending records`} className="rounded hover:bg-paper focus:outline-none focus:ring-2 focus:ring-ink-900">
-                      <p className="text-xs text-ink-700/50">Pending</p><p className="font-display text-xl text-amber">{w.pending}</p>
+                  <div className={`grid ${hasFullVisibility ? 'grid-cols-4' : 'grid-cols-3'} gap-2 mt-3 text-center`}>
+                    <button type="button" onClick={() => openWorkflowPage(w.workflow, 'active')} aria-label={`Open ${w.workflow} active records`} className="rounded hover:bg-paper focus:outline-none focus:ring-2 focus:ring-ink-900">
+                      <p className="text-xs text-ink-700/50">Active</p><p className="font-display text-xl text-amber">{w.active}</p>
                     </button>
                     <button type="button" onClick={() => openWorkflowPage(w.workflow, 'completed')} aria-label={`Open ${w.workflow} approved records`} className="rounded hover:bg-paper focus:outline-none focus:ring-2 focus:ring-ink-900">
                       <p className="text-xs text-ink-700/50">Approved</p><p className="font-display text-xl text-approve">{w.approved}</p>
                     </button>
+                    {hasFullVisibility && (
+                      <div>
+                        <p className="text-xs text-ink-700/50">Rejected</p><p className="font-display text-xl text-reject">{w.rejected}</p>
+                      </div>
+                    )}
                     <button type="button" onClick={() => openWorkflowPage(w.workflow, 'active')} aria-label={`Open ${w.workflow} records`} className="rounded hover:bg-paper focus:outline-none focus:ring-2 focus:ring-ink-900">
                       <p className="text-xs text-ink-700/50">Total</p><p className="font-display text-xl">{w.total}</p>
                     </button>
@@ -1024,51 +1032,55 @@ export default function Overview() {
             <div className="bg-white rounded-lg border border-ink-100 shadow-panel p-5 flex flex-col min-w-0 lg:col-span-2">
               <h3 className="text-sm font-medium mb-3 shrink-0">Total records by branch and workflow</h3>
               <div className="branch-workflow-scroll relative max-h-[448px] overflow-y-auto overflow-x-auto bg-white">
-                <table className="branch-workflow-table w-full min-w-[620px] border-separate border-spacing-0 text-xs text-right">
+                <table className="branch-workflow-table w-full min-w-[760px] border-separate border-spacing-0 text-xs text-right">
                   <thead className="sticky top-0 z-30 bg-white">
                     <tr className="bg-white">
                       <th rowSpan={2} className="branch-workflow-branch-header h-8 border-b border-ink-100 bg-white px-2 py-0 text-left font-medium">
                         Branch
                       </th>
-                      {(['Discontinue', 'Inactive', 'Transfer'] as const)
-                        .filter((workflow) => !workflowFilters.length || workflowFilters.includes(workflow))
-                        .map((workflow) => (
-                          <th key={workflow} colSpan={3} className="h-8 border-b border-ink-100 bg-white px-2 py-0 text-center font-medium">
-                            {workflow}
-                          </th>
-                        ))}
+                      {tableWorkflows.map((workflow) => (
+                        <th key={workflow} colSpan={hasFullVisibility ? 4 : 3} className="h-8 border-b border-ink-100 bg-white px-2 py-0 text-center font-medium">
+                          {workflow}
+                        </th>
+                      ))}
+                      <th rowSpan={2} className="h-8 border-b border-ink-100 bg-white px-2 py-0 text-center font-medium">
+                        Grand Total
+                      </th>
                     </tr>
                     <tr className="bg-white text-ink-700/60">
-                      {(['Discontinue', 'Inactive', 'Transfer'] as const)
-                        .filter((workflow) => !workflowFilters.length || workflowFilters.includes(workflow))
-                        .flatMap((workflow) => (
-                          ['Active', 'Approved', 'Total'].map((label) => (
-                            <th key={`${workflow}-${label}`} className="h-8 border-b border-ink-100 bg-white px-2 py-0 font-medium">
-                              {label}
-                            </th>
-                          ))
-                        ))}
+                      {tableWorkflows.flatMap((workflow) => (
+                        (hasFullVisibility ? ['Active', 'Approved', 'Rejected', 'Total'] : ['Active', 'Approved', 'Total']).map((label) => (
+                          <th key={`${workflow}-${label}`} className="h-8 border-b border-ink-100 bg-white px-2 py-0 font-medium">
+                            {label}
+                          </th>
+                        ))
+                      ))}
                     </tr>
                   </thead>
                   <tbody>
                     {data.charts.branchWorkflowCount.map((entry) => (
                       <tr key={entry.branch} className="h-8 border-b border-ink-50 last:border-0">
-                          <th className="branch-workflow-branch-cell h-8 px-2 py-0 text-left font-medium whitespace-nowrap">{entry.branch}</th>
-                        {(['Discontinue', 'Inactive', 'Transfer'] as const)
-                          .filter((workflow) => !workflowFilters.length || workflowFilters.includes(workflow))
-                          .flatMap((workflow) => {
+                        <th className="branch-workflow-branch-cell h-8 px-2 py-0 text-left font-medium whitespace-nowrap">{entry.branch}</th>
+                        {tableWorkflows.flatMap((workflow) => {
                             const counts = entry.workflows[workflow];
-                            return [
+                            const workflowCounts = [
                               <td key={`${workflow}-active`} className="h-8 px-2 py-0">{counts?.active ?? 0}</td>,
                               <td key={`${workflow}-approved`} className="h-8 px-2 py-0">{counts?.approved ?? 0}</td>,
+                              ...(hasFullVisibility ? [
+                                <td key={`${workflow}-rejected`} className="h-8 px-2 py-0 text-reject">{counts?.rejected ?? 0}</td>
+                              ] : []),
                               <td key={`${workflow}-total`} className="h-8 px-2 py-0 font-medium">{counts?.total ?? 0}</td>
                             ];
+                            return workflowCounts;
                           })}
+                        <td className="h-8 px-2 py-0 font-semibold">
+                          {tableWorkflows.reduce((total, workflow) => total + (entry.workflows[workflow]?.total ?? 0), 0)}
+                        </td>
                       </tr>
                     ))}
                     {data.charts.branchWorkflowCount.length === 0 && (
                       <tr>
-                        <td colSpan={1 + 3 * (workflowFilters.length || 3)} className="px-2 py-6 text-center text-ink-700/50">
+                        <td colSpan={2 + (hasFullVisibility ? 4 : 3) * tableWorkflows.length} className="px-2 py-6 text-center text-ink-700/50">
                           No branch records found.
                         </td>
                       </tr>

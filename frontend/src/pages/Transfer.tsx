@@ -18,6 +18,7 @@ import {
 } from '@/components/ListControls';
 import type { TransferEntry, TransferStatus } from '@/types';
 import { TRANSFER_STATUS_LABELS } from '@/types';
+import { rejectionHistoryForRecord } from '@/lib/rejectionHistory';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -30,7 +31,11 @@ const STATUS_STYLES: Record<TransferStatus,string> = {
 };
 
 function transferStatusDisplay(row: TransferEntry): string {
-  if (row['Last Rejection Reason'] && row['Last Rejected Stage']) {
+  if (
+    row.Status === 'TRANSFER_PENDING_SCM' &&
+    row['Last Rejection Reason'] &&
+    row['Last Rejected Stage']
+  ) {
     return `${row['Last Rejected Stage']} Rejected`;
   }
   return TRANSFER_STATUS_LABELS[row.Status] || row.Status;
@@ -201,12 +206,22 @@ function ViewAttachmentButtonIcon({ mid, sheet }: { mid: string; sheet: 'respons
   );
 }
 
-function TransferReasonBox({ value, defaultOpen }: { value?: string; defaultOpen?: boolean }) {
+function formatRejectionDate(value?: string) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function TransferReasonBox({ value, defaultOpen, label = 'Reason', updatedAt, forRoles }: { value?: string; defaultOpen?: boolean; label?: string; updatedAt?: string; forRoles?: string[] }) {
+  const rejectedOn = formatRejectionDate(updatedAt);
   return <details open={defaultOpen} className="rounded-lg border border-ink-100 bg-white overflow-hidden">
     <summary className="cursor-pointer px-4 py-3 text-sm font-medium flex items-center justify-between hover:bg-paper">
-      <span>Reason</span><ChevronDown size={16} className="text-ink-700/40"/>
+      <span>{label}</span><ChevronDown size={16} className="text-ink-700/40"/>
     </summary>
     <div className="border-t border-ink-100 p-3">
+      {rejectedOn && <p className="text-xs text-ink-700/40 mb-1.5">Rejected on: {rejectedOn}</p>}
+      {forRoles?.length ? <p className="text-xs text-ink-700/60 mb-1.5">For: {forRoles.join(', ')}</p> : null}
       <div className="max-h-48 min-h-[80px] overflow-y-auto resize-y whitespace-pre-wrap break-words text-sm leading-6 text-ink-700/80">{value?.trim() || <span className="italic text-ink-700/30">Not yet provided</span>}</div>
     </div>
   </details>;
@@ -289,7 +304,16 @@ function TransferDetailsModal({
           {(isAdmin||isHO) && row['Screenshot Uploaded'] && <ViewAttachmentButton mid={row.MID} sheet={sheet}/>}
         </div>
         <TransferReasonBox value={row.Reason} defaultOpen={isAdmin||isHO}/>
-        {row['Last Rejection Reason']&&<TransferReasonBox value={`Rejected by ${row['Last Rejected By'] || 'Unknown'} (${row['Last Rejected Stage'] || '—'}): ${row['Last Rejection Reason']}`} defaultOpen/>}
+        {rejectionHistoryForRecord(row).map((rejection, index) => (
+          <TransferReasonBox
+            key={`${rejection.rejectedAt}-${index}`}
+            label={`${index === 0 ? 'Last rejection' : `Previous rejection ${index}`} — ${rejection.rejectedBy || 'Unknown'} (${rejection.rejectedRole || '—'})`}
+            value={rejection.reason}
+            updatedAt={rejection.rejectedAt}
+            defaultOpen
+            forRoles={rejection.forRoles}
+          />
+        ))}
       </div>
       <div className="flex flex-wrap gap-2 pt-4 border-t border-ink-100">
         {isHO && row.canHeadOfficeApprove && <button onClick={()=>onApproveHeadOffice()} className="inline-flex items-center gap-1.5 rounded-md bg-approve text-white px-3 py-1.5 text-sm"><Check size={14}/>Approve</button>}

@@ -25,6 +25,7 @@ from db_utils import (
 from auth import ApiError, require_role_
 from audit_log import log_audit_
 from filters import is_admin_final_approved_
+from rejection_history import get_rejection_history_, record_rejection_
 
 
 def _normalize_screenshot_list_(screenshots, legacy_screenshot):
@@ -117,6 +118,9 @@ def _branch_visible_(user, row):
 
 def _serialize_(row, user):
     result = {k: v for k, v in row.items() if k != '__row'}
+    result[config.REJECTION_HISTORY_COLUMN] = get_rejection_history_(
+        row, default_for_roles=[config.ROLE_SCM]
+    )
     status = row.get('Status')
 
     # Only SCM can correct a rejected transfer for its own branch.
@@ -243,6 +247,7 @@ def submit_transfer_(user, payload):
         'Last Rejected By': '',
         'Last Rejected Stage': '',
         'Last Rejected Date': '',
+        config.REJECTION_HISTORY_COLUMN: [],
     }
 
     append_row_(config.SHEET_TRANSFER_RESPONSE, row)
@@ -333,6 +338,10 @@ def head_office_reject_transfer_(user, mid, rejection_reason, browser):
         'Last Rejected By': user['name'],
         'Last Rejected Stage': 'Head Office',
         'Last Rejected Date': now,
+        config.REJECTION_HISTORY_COLUMN: record_rejection_(
+            row, user['name'], config.ROLE_HEAD_OFFICE, rejection_reason, now,
+            for_roles=[config.ROLE_SCM], default_for_roles=[config.ROLE_SCM],
+        ),
     })
 
     log_audit_(
@@ -391,6 +400,10 @@ def admin_reject_transfer_(user, mid, rejection_reason, browser):
         'Last Rejected By': user['name'],
         'Last Rejected Stage': 'Admin',
         'Last Rejected Date': now,
+        config.REJECTION_HISTORY_COLUMN: record_rejection_(
+            row, user['name'], config.ROLE_ADMIN, rejection_reason, now,
+            default_for_roles=[config.ROLE_SCM],
+        ),
     })
 
     log_audit_(
@@ -529,10 +542,6 @@ def submit_transfer_correction_(user, mid, fields, browser):
         'Admin Approval': '',
         'Admin Name': '',
         'Approval Date': '',
-        'Last Rejection Reason': '',
-        'Last Rejected By': '',
-        'Last Rejected Stage': '',
-        'Last Rejected Date': '',
     })
 
     update_row_fields_(config.SHEET_TRANSFER_RESPONSE, row['__row'], update)

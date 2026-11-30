@@ -34,7 +34,7 @@ from branches import normalize_branch_name_, list_branches_
 WORKFLOWS = {
     'discontinue': {
         'label': 'Discontinue',
-        'columns': config.STUDENT_COLUMNS,
+        'columns': [col for col in config.STUDENT_COLUMNS if col != config.REJECTION_HISTORY_COLUMN],
         'active_sheet': config.SHEET_RESPONSE,
         'completed_sheet': config.SHEET_COMPLETED,
         'active_default_status': config.STATUS_PENDING_HOF_MANAGER,
@@ -43,7 +43,7 @@ WORKFLOWS = {
     },
     'inactive': {
         'label': 'Inactive',
-        'columns': config.INACTIVE_COLUMNS,
+        'columns': [col for col in config.INACTIVE_COLUMNS if col != config.REJECTION_HISTORY_COLUMN],
         'active_sheet': config.SHEET_INACTIVE_RESPONSE,
         'completed_sheet': config.SHEET_INACTIVE_COMPLETED,
         'active_default_status': config.STATUS_INACTIVE_PENDING_HEAD_OFFICE,
@@ -52,7 +52,7 @@ WORKFLOWS = {
     },
     'transfer': {
         'label': 'Transfer',
-        'columns': config.TRANSFER_COLUMNS,
+        'columns': [col for col in config.TRANSFER_COLUMNS if col != config.REJECTION_HISTORY_COLUMN],
         'active_sheet': config.SHEET_TRANSFER_RESPONSE,
         'completed_sheet': config.SHEET_TRANSFER_COMPLETED,
         'active_default_status': config.STATUS_TRANSFER_PENDING_HEAD_OFFICE,

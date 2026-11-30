@@ -4,6 +4,8 @@ from unittest.mock import patch
 
 import config
 import dashboard
+from auth import ApiError
+from db_utils import get_cached_, invalidate_cache_
 
 
 class FixedDateTime(datetime):
@@ -197,7 +199,7 @@ class DashboardMonthlyBranchCountTests(unittest.TestCase):
             ['MANJERI', 'KASARGOD', 'KOZHIKODE', 'KOTTAYAM'],
         )
 
-    def test_branch_workflow_counts_include_all_active_and_approved_records(self):
+    def test_branch_workflow_counts_are_role_active_and_keep_record_totals(self):
         self.sheets[config.SHEET_INACTIVE_COMPLETED].append({
             'Branch': 'BETA',
             'Status': config.STATUS_INACTIVE_APPROVED,
@@ -211,21 +213,172 @@ class DashboardMonthlyBranchCountTests(unittest.TestCase):
         }
 
         self.assertEqual(counts_by_branch['ALPHA']['Discontinue'], {
-            'active': 3, 'approved': 1, 'total': 4,
+            'active': 0, 'approved': 1, 'rejected': 0, 'total': 4,
         })
         self.assertEqual(counts_by_branch['BETA']['Inactive'], {
-            'active': 1, 'approved': 2, 'total': 3,
+            'active': 0, 'approved': 2, 'rejected': 0, 'total': 3,
         })
         self.assertEqual(counts_by_branch['BETA']['Transfer'], {
-            'active': 1, 'approved': 0, 'total': 1,
+            'active': 0, 'approved': 0, 'rejected': 0, 'total': 1,
         })
         self.assertEqual(counts_by_branch['EMPTY']['Discontinue'], {
-            'active': 0, 'approved': 0, 'total': 0,
+            'active': 0, 'approved': 0, 'rejected': 0, 'total': 0,
         })
         self.assertEqual(
             [(entry['branch'], entry['count']) for entry in result['charts']['dailyBranchCount']],
             [('ALPHA', 2), ('BETA', 1)],
         )
+
+    def test_active_counts_follow_role_and_rejected_records_return_at_head_office(self):
+        self.sheets[config.SHEET_RESPONSE] = [
+            {'Branch': 'ALPHA', 'Status': config.STATUS_PENDING_ADMIN},
+            {'Branch': 'BETA', 'Status': config.STATUS_PENDING_HEAD_OFFICE},
+            {'Branch': 'BETA', 'Status': config.STATUS_PENDING_CORRECTION,
+             'Rejected Roles': 'SCM'},
+            {'Branch': 'ALPHA', 'Status': config.STATUS_PENDING_SCM,
+             'Admin Approval': 'REJECTED'},
+        ]
+        self.sheets[config.SHEET_COMPLETED] = []
+        admin_result = self._get_dashboard({'role': config.ROLE_ADMIN, 'branch': ''})
+        head_office_result = self._get_dashboard({'role': config.ROLE_HEAD_OFFICE, 'branch': ''})
+
+        admin_discontinue = next(
+            item for item in admin_result['charts']['workflowComparison']
+            if item['workflow'] == 'Discontinue'
+        )
+        head_office_discontinue = next(
+            item for item in head_office_result['charts']['workflowComparison']
+            if item['workflow'] == 'Discontinue'
+        )
+        self.assertEqual(admin_discontinue, {
+            'workflow': 'Discontinue', 'active': 1, 'approved': 0,
+            'rejected': 2, 'total': 4,
+        })
+        self.assertEqual(head_office_discontinue, {
+            'workflow': 'Discontinue', 'active': 1, 'approved': 0,
+            'rejected': 2, 'total': 4,
+        })
+        branch_counts = {
+            item['branch']: item['workflows']['Discontinue']
+            for item in head_office_result['charts']['branchWorkflowCount']
+        }
+        self.assertEqual(branch_counts['ALPHA']['active'], 0)
+        self.assertEqual(branch_counts['ALPHA']['rejected'], 1)
+        self.assertEqual(branch_counts['BETA']['active'], 1)
+        self.assertEqual(branch_counts['BETA']['rejected'], 1)
+
+    def test_rejected_dashboard_metric_is_restricted_to_global_roles(self):
+        with self.assertRaises(ApiError):
+            dashboard.get_dashboard_rows_(
+                {'role': config.ROLE_SCM, 'branch': 'ALPHA'},
+                {'metric': 'rejected'},
+            )
+
+    def test_normal_pending_scm_is_active_not_rejected(self):
+        self.sheets[config.SHEET_RESPONSE] = [
+            {'Branch': 'ALPHA', 'Status': config.STATUS_PENDING_SCM},
+            {'Branch': 'ALPHA', 'Status': config.STATUS_PENDING_HOF_MANAGER,
+             'Last Rejected By': 'Admin', 'Last Rejected Stage': 'Admin',
+             'Last Rejection Reason': 'Revise the reason'},
+        ]
+        self.sheets[config.SHEET_COMPLETED] = []
+
+        scm_result = self._get_dashboard({'role': config.ROLE_SCM, 'branch': 'ALPHA'})
+        manager_result = self._get_dashboard({'role': config.ROLE_MANAGER, 'branch': 'ALPHA'})
+        admin_result = self._get_dashboard({'role': config.ROLE_ADMIN, 'branch': ''})
+
+        self.assertEqual(scm_result['charts']['workflowComparison'][0]['active'], 1)
+        self.assertEqual(scm_result['cards']['rejected'], 0)
+        self.assertEqual(manager_result['charts']['workflowComparison'][0]['active'], 1)
+        self.assertEqual(admin_result['charts']['workflowComparison'][0]['active'], 0)
+        self.assertEqual(admin_result['cards']['rejected'], 0)
+
+    def test_head_office_rejection_badge_only_counts_flagged_roles(self):
+        self.sheets[config.SHEET_RESPONSE] = [
+            {'Branch': 'KOTTAYAM', 'Status': config.STATUS_PENDING_CORRECTION,
+             'Rejected Roles': 'SCM', 'Last Rejected Stage': 'Head Office'},
+            {'Branch': 'KOTTAYAM', 'Status': config.STATUS_PENDING_CORRECTION,
+             'Rejected Roles': 'HOF', 'Last Rejected Stage': 'Head Office'},
+        ]
+        self.sheets[config.SHEET_COMPLETED] = []
+
+        counts = {
+            role: self._get_dashboard({'role': role, 'branch': 'KOTTAYAM'})['charts']['workflowComparison'][0]['active']
+            for role in (config.ROLE_SCM, config.ROLE_HOF, config.ROLE_MANAGER)
+        }
+
+        self.assertEqual(counts, {
+            config.ROLE_SCM: 1,
+            config.ROLE_HOF: 1,
+            config.ROLE_MANAGER: 0,
+        })
+
+    def test_admin_rejection_badge_counts_each_unsubmitted_discontinue_reason(self):
+        self.sheets[config.SHEET_RESPONSE] = [
+            {'Branch': 'KOTTAYAM', 'Status': config.STATUS_PENDING_SCM,
+             'Last Rejected Stage': 'Admin', 'Last Rejected By': 'Admin User',
+             'Last Rejection Reason': 'Re-enter all reasons'},
+        ]
+        self.sheets[config.SHEET_COMPLETED] = []
+
+        initial_counts = {
+            role: self._get_dashboard({'role': role, 'branch': 'KOTTAYAM'})['charts']['workflowComparison'][0]['active']
+            for role in (config.ROLE_SCM, config.ROLE_HOF, config.ROLE_MANAGER)
+        }
+        self.assertEqual(initial_counts, {
+            config.ROLE_SCM: 1,
+            config.ROLE_HOF: 1,
+            config.ROLE_MANAGER: 1,
+        })
+
+        self.sheets[config.SHEET_RESPONSE] = [
+            {'Branch': 'KOTTAYAM', 'Status': config.STATUS_PENDING_HOF_MANAGER,
+             'Reason (SCM)': 'Updated SCM reason', 'Last Rejected Stage': 'Admin',
+             'Last Rejected By': 'Admin User', 'Last Rejection Reason': 'Re-enter all reasons'},
+        ]
+        after_scm_counts = {
+            role: self._get_dashboard({'role': role, 'branch': 'KOTTAYAM'})['charts']['workflowComparison'][0]['active']
+            for role in (config.ROLE_SCM, config.ROLE_HOF, config.ROLE_MANAGER)
+        }
+        self.assertEqual(after_scm_counts, {
+            config.ROLE_SCM: 0,
+            config.ROLE_HOF: 1,
+            config.ROLE_MANAGER: 1,
+        })
+
+    def test_inactive_and_transfer_rejection_badges_are_scm_only(self):
+        self.sheets[config.SHEET_INACTIVE_RESPONSE] = [
+            {'Branch': 'KOTTAYAM', 'Status': config.STATUS_INACTIVE_PENDING_SCM,
+             'Last Rejected Stage': 'Admin', 'Last Rejection Reason': 'Correct inactive reason'},
+        ]
+        self.sheets[config.SHEET_TRANSFER_RESPONSE] = [
+            {'Branch': 'KOTTAYAM', 'Status': config.STATUS_TRANSFER_PENDING_SCM,
+             'Last Rejected Stage': 'Head Office', 'Last Rejection Reason': 'Correct transfer reason'},
+        ]
+        self.sheets[config.SHEET_INACTIVE_COMPLETED] = []
+        self.sheets[config.SHEET_TRANSFER_COMPLETED] = []
+
+        results = {
+            role: self._get_dashboard({'role': role, 'branch': 'KOTTAYAM'})
+            for role in (config.ROLE_SCM, config.ROLE_HOF, config.ROLE_MANAGER)
+        }
+        for role, result in results.items():
+            active_counts = {
+                item['workflow']: item['active']
+                for item in result['charts']['workflowComparison']
+            }
+            self.assertEqual(active_counts['Inactive'], 1 if role == config.ROLE_SCM else 0)
+            self.assertEqual(active_counts['Transfer'], 1 if role == config.ROLE_SCM else 0)
+
+    def test_existing_dashboard_invalidation_clears_role_scoped_cache(self):
+        dashboard_key = f'dashboard_TEST_{id(self)}'
+        role_key = dashboard_key + '_SCM'
+        self.assertEqual(get_cached_(role_key, 60, lambda: 'stale'), 'stale')
+
+        invalidate_cache_([dashboard_key])
+
+        self.assertEqual(get_cached_(role_key, 60, lambda: 'fresh'), 'fresh')
+        invalidate_cache_([dashboard_key])
 
 
 if __name__ == '__main__':

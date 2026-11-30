@@ -206,6 +206,7 @@ STATUS_LABELS = {
 # The set of roles that can ever be asked to "correct" their reason
 # after a Head Office rejection.
 CORRECTABLE_ROLES = [ROLE_SCM, ROLE_HOF, ROLE_MANAGER]
+REJECTION_HISTORY_COLUMN = 'Rejection History'
 
 # ---- Students/Completed column order ----
 STUDENT_COLUMNS = [
@@ -225,6 +226,7 @@ STUDENT_COLUMNS = [
     # most recent rejection. Cleared (blank) once every flagged role
     # has resubmitted and the record goes back to Head Office.
     'Rejected Roles',
+    REJECTION_HISTORY_COLUMN,
 ]
 
 TRANSFER_COLUMNS = [
@@ -235,6 +237,7 @@ TRANSFER_COLUMNS = [
     'Head Office Decision', 'Head Office Name', 'Head Office Date',
     'Admin Approval', 'Admin Name', 'Approval Date',
     'Last Rejection Reason', 'Last Rejected By', 'Last Rejected Stage', 'Last Rejected Date',
+    REJECTION_HISTORY_COLUMN,
 ]
 
 INACTIVE_COLUMNS = [
@@ -245,6 +248,7 @@ INACTIVE_COLUMNS = [
     'Head Office Decision', 'Head Office Name', 'Head Office Date',
     'Admin Approval', 'Admin Name', 'Approval Date',
     'Last Rejection Reason', 'Last Rejected By', 'Last Rejected Stage', 'Last Rejected Date',
+    REJECTION_HISTORY_COLUMN,
 ]
 
 AUDITLOG_COLUMNS = ['Timestamp', 'User Email', 'Action', 'Details', 'Branch', 'Browser']

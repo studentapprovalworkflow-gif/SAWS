@@ -49,6 +49,7 @@ import {
 } from '@/lib/apiClient';
 import { useAuth } from '@/context/AuthContext';
 import { BranchFilter, BatchFilter, MultiSelectFilter, DEFAULT_PAGE_SIZE } from '@/components/ListControls';
+import { rejectionHistoryForRecord } from '@/lib/rejectionHistory';
 import type { StudentEntry, StudentStatus } from '@/types';
 import { STATUS_LABELS } from '@/types';
 
@@ -982,7 +983,11 @@ export default function Students() {
 // automatically narrows down as each flagged role resubmits. Falls
 // back to the plain status label for statuses without that detail.
 function statusDisplay(row: StudentEntry): string {
-  if (row['Last Rejection Reason'] && row['Last Rejected Stage']) {
+  if (
+    (row.Status === 'PENDING_SCM' || row.Status === 'PENDING_CORRECTION') &&
+    row['Last Rejection Reason'] &&
+    row['Last Rejected Stage']
+  ) {
     return `${row['Last Rejected Stage']} Rejected`;
   }
   return row['Current Stage'] || STATUS_LABELS[row.Status] || row.Status;
@@ -1166,8 +1171,8 @@ function formatWorkflowDate(value?: string) {
 }
 
 function ReasonBox({
-  label, value, defaultOpen = false, updatedAt, imageSlot
-}: { label: string; value?: string; defaultOpen?: boolean; updatedAt?: string; imageSlot?: React.ReactNode }) {
+  label, value, defaultOpen = false, updatedAt, updatedAtLabel = 'Last updated', forRoles, imageSlot
+}: { label: string; value?: string; defaultOpen?: boolean; updatedAt?: string; updatedAtLabel?: string; forRoles?: string[]; imageSlot?: React.ReactNode }) {
   const stamp = formatUpdatedAt(updatedAt);
   return (
     <details open={defaultOpen} className="rounded-lg border border-ink-100 bg-white overflow-hidden">
@@ -1180,8 +1185,9 @@ function ReasonBox({
       </summary>
       <div className="border-t border-ink-100 p-3">
         {stamp && (
-          <p className="text-xs text-ink-700/40 mb-1.5">Last updated: {stamp}</p>
+          <p className="text-xs text-ink-700/40 mb-1.5">{updatedAtLabel}: {stamp}</p>
         )}
+        {forRoles?.length ? <p className="text-xs text-ink-700/60 mb-1.5">For: {forRoles.join(', ')}</p> : null}
         {/* min-h sets the starting size; no max-h so the resize handle (resize-y)
             can grow the box as large as the user drags it, not just shrink it. */}
         <div className="min-h-[80px] overflow-y-auto resize-y whitespace-pre-wrap break-words text-sm leading-6 text-ink-700/80 pr-2">
@@ -1340,9 +1346,17 @@ function StudentDetailsModal({
           ) : (
             <p className="text-sm text-ink-700/50 italic">You've submitted your reason. It's no longer shown here — only Admin and Head Office can view it from this point.</p>
           )}
-          {row['Last Rejection Reason'] && (
-            <ReasonBox label={`Last rejection — ${row['Last Rejected By'] || 'Unknown'} (${row['Last Rejected Stage'] || '—'})`} value={row['Last Rejection Reason']} defaultOpen />
-          )}
+          {rejectionHistoryForRecord(row).map((rejection, index) => (
+            <ReasonBox
+              key={`${rejection.rejectedAt}-${index}`}
+              label={`${index === 0 ? 'Last rejection' : `Previous rejection ${index}`} — ${rejection.rejectedBy || 'Unknown'} (${rejection.rejectedRole || '—'})`}
+              value={rejection.reason}
+              defaultOpen
+              updatedAt={rejection.rejectedAt}
+              updatedAtLabel="Rejected on"
+              forRoles={rejection.forRoles}
+            />
+          ))}
         </div>
 
         {wasRejected && !hasFullView && (scmCanAct || hofCanAct || managerCanAct) && (
@@ -1503,9 +1517,17 @@ function StudentExpandedDetails({
           ) : (
             <p className="text-sm text-ink-700/50 italic">You've submitted your reason. It's no longer shown here — only Admin and Head Office can view it from this point.</p>
           )}
-          {row['Last Rejection Reason'] && (
-            <ReasonBox label={`Last rejection — ${row['Last Rejected By'] || 'Unknown'} (${row['Last Rejected Stage'] || '—'})`} value={row['Last Rejection Reason']} defaultOpen />
-          )}
+          {rejectionHistoryForRecord(row).map((rejection, index) => (
+            <ReasonBox
+              key={`${rejection.rejectedAt}-${index}`}
+              label={`${index === 0 ? 'Last rejection' : `Previous rejection ${index}`} — ${rejection.rejectedBy || 'Unknown'} (${rejection.rejectedRole || '—'})`}
+              value={rejection.reason}
+              defaultOpen
+              updatedAt={rejection.rejectedAt}
+              updatedAtLabel="Rejected on"
+              forRoles={rejection.forRoles}
+            />
+          ))}
         </div>
 
         {wasRejected && !hasFullView && (scmCanAct || hofCanAct || managerCanAct) && (

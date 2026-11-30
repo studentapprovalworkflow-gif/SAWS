@@ -7,6 +7,30 @@ import config
 from auth import ApiError, require_role_
 from branches import list_branches_, sort_branch_names_
 from db_utils import read_sheet_as_objects_, get_cached_
+from filters import (
+    get_rejected_roles_,
+    is_hof_editable_stage_,
+    is_manager_editable_stage_,
+    is_admin_rejection_attention_,
+    is_scm_editable_stage_,
+)
+
+
+HEAD_OFFICE_STATUSES = {
+    config.STATUS_PENDING_HEAD_OFFICE,
+    config.STATUS_INACTIVE_PENDING_HEAD_OFFICE,
+    config.STATUS_TRANSFER_PENDING_HEAD_OFFICE,
+}
+ADMIN_STATUSES = {
+    config.STATUS_PENDING_ADMIN,
+    config.STATUS_INACTIVE_PENDING_ADMIN,
+    config.STATUS_TRANSFER_PENDING_ADMIN,
+}
+REJECTED_STATUSES_BY_WORKFLOW = {
+    'Discontinue': {config.STATUS_PENDING_SCM, config.STATUS_PENDING_CORRECTION},
+    'Inactive': {config.STATUS_INACTIVE_PENDING_SCM},
+    'Transfer': {config.STATUS_TRANSFER_PENDING_SCM},
+}
 
 
 def _parse_dt(value):
@@ -88,6 +112,53 @@ def _short_status_label(workflow_name, status):
     return label
 
 
+def _has_rejection_history_(row):
+    return bool(
+        row.get('Last Rejected By')
+        or row.get('Last Rejection Reason')
+        or row.get('Admin Approval') == 'REJECTED'
+        or row.get('Head Office Decision') == 'REJECTED'
+    )
+
+
+def _is_rejected_status_(workflow, row):
+    status = row.get('Status')
+    if status not in REJECTED_STATUSES_BY_WORKFLOW[workflow]:
+        return False
+    if status == config.STATUS_PENDING_CORRECTION:
+        return True
+    return _has_rejection_history_(row)
+
+
+def _needs_role_attention_(role, workflow, row):
+    status = row.get('Status')
+    if workflow == 'Discontinue' and status == config.STATUS_PENDING_CORRECTION:
+        return role in get_rejected_roles_(row)
+    if workflow == 'Discontinue' and is_admin_rejection_attention_(role, row):
+        return True
+    if (
+        workflow in ('Inactive', 'Transfer')
+        and role == config.ROLE_SCM
+        and _is_rejected_status_(workflow, row)
+    ):
+        return True
+    if _is_rejected_status_(workflow, row):
+        return False
+    if role == config.ROLE_ADMIN:
+        return status in ADMIN_STATUSES
+    if role == config.ROLE_HEAD_OFFICE:
+        return status in HEAD_OFFICE_STATUSES
+    if _has_rejection_history_(row):
+        return False
+    if role == config.ROLE_SCM:
+        return is_scm_editable_stage_(row)
+    if role == config.ROLE_HOF:
+        return is_hof_editable_stage_(row)
+    if role == config.ROLE_MANAGER:
+        return is_manager_editable_stage_(row)
+    return False
+
+
 def get_dashboard_data_(user, params=None):
     params = params or {}
     is_global = user['role'] in config.GLOBAL_VISIBILITY_ROLES
@@ -106,7 +177,10 @@ def get_dashboard_data_(user, params=None):
     selected_workflows = tuple(requested_workflows) if requested_workflows else available_workflows
     cache_key = None if (
         date_from or date_to or requested_workflows or (is_global and requested_branches)
-    ) else ('dashboard_ALL' if is_global else 'dashboard_' + str(user.get('branch') or '').strip())
+    ) else (
+        'dashboard_' + ('ALL' if is_global else str(user.get('branch') or '').strip())
+        + '_' + str(user['role'])
+    )
 
     def producer():
         sources = {
@@ -147,11 +221,20 @@ def get_dashboard_data_(user, params=None):
 
         def count_active(name):
             rows = workflow_rows.get(name)
-            return len(rows[0]) if rows else 0
+            return len([
+                row for row in rows[0]
+                if _needs_role_attention_(user['role'], name, row)
+            ]) if rows else 0
 
         def count_pending(name):
             rows = workflow_rows.get(name)
             return len([r for r in rows[0] if r.get('Status') in pending_statuses]) if rows else 0
+
+        def count_rejected(name):
+            rows = workflow_rows.get(name)
+            return len([
+                row for row in rows[0] if _is_rejected_status_(name, row)
+            ]) if rows else 0
 
         def count_approved(name):
             rows = workflow_rows.get(name)
@@ -162,7 +245,7 @@ def get_dashboard_data_(user, params=None):
             'awaitingHeadOffice': len([r for r in active_all if r.get('Status') in (config.STATUS_PENDING_HEAD_OFFICE, config.STATUS_INACTIVE_PENDING_HEAD_OFFICE, config.STATUS_TRANSFER_PENDING_HEAD_OFFICE)]),
             'awaitingAdminApproval': len([r for r in active_all if r.get('Status') in (config.STATUS_PENDING_ADMIN, config.STATUS_INACTIVE_PENDING_ADMIN, config.STATUS_TRANSFER_PENDING_ADMIN)]),
             'approved': len(completed_all),
-            'rejected': len([r for r in active_all if r.get('Status') in (config.STATUS_PENDING_SCM, config.STATUS_INACTIVE_PENDING_SCM, config.STATUS_TRANSFER_PENDING_SCM)]),
+            'rejected': sum(count_rejected(name) for name in selected_workflows) if is_global else 0,
             'todaysEntries': 0,
             'monthlyEntries': 0,
             'discontinuePending': count_pending('Discontinue'),
@@ -185,9 +268,10 @@ def get_dashboard_data_(user, params=None):
         for name in selected_workflows:
             workflow_comparison.append({
                 'workflow': name,
-                'pending': count_pending(name),
+                'active': count_active(name),
                 'approved': len(workflow_rows[name][1]),
-                'total': count_active(name) + len(workflow_rows[name][1]),
+                'rejected': count_rejected(name) if is_global else 0,
+                'total': len(workflow_rows[name][0]) + len(workflow_rows[name][1]),
             })
 
         # One breakdown per workflow (not a single mixed list): each
@@ -266,16 +350,23 @@ def get_dashboard_data_(user, params=None):
             daily_branch_counts[branch] += 1
 
         branch_workflow_counts = defaultdict(
-            lambda: defaultdict(lambda: {'active': 0, 'approved': 0, 'total': 0})
+            lambda: defaultdict(lambda: {'active': 0, 'approved': 0, 'rejected': 0, 'total': 0})
         )
         for name in selected_workflows:
             active, completed, _ = workflow_rows[name]
-            for rows, state in ((active, 'active'), (completed, 'approved')):
-                for row in rows:
-                    branch = str(row.get('Branch') or 'Unknown').strip() or 'Unknown'
-                    branch_workflow_count = branch_workflow_counts[branch][name]
-                    branch_workflow_count[state] += 1
-                    branch_workflow_count['total'] += 1
+            for row in active:
+                branch = str(row.get('Branch') or 'Unknown').strip() or 'Unknown'
+                branch_workflow_count = branch_workflow_counts[branch][name]
+                if _needs_role_attention_(user['role'], name, row):
+                    branch_workflow_count['active'] += 1
+                if is_global and _is_rejected_status_(name, row):
+                    branch_workflow_count['rejected'] += 1
+                branch_workflow_count['total'] += 1
+            for row in completed:
+                branch = str(row.get('Branch') or 'Unknown').strip() or 'Unknown'
+                branch_workflow_count = branch_workflow_counts[branch][name]
+                branch_workflow_count['approved'] += 1
+                branch_workflow_count['total'] += 1
 
         branch_names = set(branch_workflow_counts)
         if is_global and not requested_branches:
@@ -289,7 +380,7 @@ def get_dashboard_data_(user, params=None):
         branch_workflow_count = [
             {'branch': branch, 'workflows': {
                 name: branch_workflow_counts.get(branch, {}).get(
-                    name, {'active': 0, 'approved': 0, 'total': 0}
+                    name, {'active': 0, 'approved': 0, 'rejected': 0, 'total': 0}
                 )
                 for name in selected_workflows
             }}
@@ -351,6 +442,8 @@ def get_dashboard_rows_(user, params=None):
     }
     if metric not in supported_metrics:
         raise ApiError('BAD_REQUEST')
+    if metric == 'rejected' and user['role'] not in config.GLOBAL_VISIBILITY_ROLES:
+        raise ApiError('AUTH_FORBIDDEN')
 
     is_global = user['role'] in config.GLOBAL_VISIBILITY_ROLES
     requested_branches = (
@@ -409,21 +502,8 @@ def get_dashboard_rows_(user, params=None):
         config.STATUS_INACTIVE_PENDING_HEAD_OFFICE, config.STATUS_INACTIVE_PENDING_ADMIN, config.STATUS_INACTIVE_PENDING_SCM,
         config.STATUS_TRANSFER_PENDING_HEAD_OFFICE, config.STATUS_TRANSFER_PENDING_ADMIN, config.STATUS_TRANSFER_PENDING_SCM,
     }
-    head_office_statuses = {
-        config.STATUS_PENDING_HEAD_OFFICE,
-        config.STATUS_INACTIVE_PENDING_HEAD_OFFICE,
-        config.STATUS_TRANSFER_PENDING_HEAD_OFFICE,
-    }
-    admin_statuses = {
-        config.STATUS_PENDING_ADMIN,
-        config.STATUS_INACTIVE_PENDING_ADMIN,
-        config.STATUS_TRANSFER_PENDING_ADMIN,
-    }
-    rejected_statuses = {
-        config.STATUS_PENDING_SCM,
-        config.STATUS_INACTIVE_PENDING_SCM,
-        config.STATUS_TRANSFER_PENDING_SCM,
-    }
+    head_office_statuses = HEAD_OFFICE_STATUSES
+    admin_statuses = ADMIN_STATUSES
     today = datetime.now()
     rows = []
     sources = {
@@ -471,7 +551,7 @@ def get_dashboard_rows_(user, params=None):
                 continue
             if metric == 'awaitingAdminApproval' and status not in admin_statuses:
                 continue
-            if metric == 'rejected' and status not in rejected_statuses:
+            if metric == 'rejected' and not _is_rejected_status_(workflow, row):
                 continue
             if metric in ('todaysEntries', 'monthlyEntries'):
                 entry_date = _parse_dt(row.get('Entry Date') or row.get('SCM Updated Date'))

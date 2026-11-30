@@ -205,7 +205,17 @@ def get_cached_(key, ttl_seconds, producer_fn, stale_ok=False):
 
 def invalidate_cache_(keys):
     with _cache_lock:
-        for k in keys:
+        cache_keys = set(_cache) | set(_generation)
+        invalidated_keys = set(keys)
+        invalidated_keys.update(
+            cached_key
+            for cached_key in cache_keys
+            if any(
+                key.startswith('dashboard_') and cached_key.startswith(key + '_')
+                for key in keys
+            )
+        )
+        for k in invalidated_keys:
             _cache.pop(k, None)
             _generation[k] = _generation.get(k, 0) + 1
 
