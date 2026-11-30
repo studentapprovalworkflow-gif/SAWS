@@ -1043,9 +1043,6 @@ export default function Overview() {
                           {workflow}
                         </th>
                       ))}
-                      <th rowSpan={2} className="h-16 whitespace-nowrap align-middle border-b border-ink-100 bg-white px-2 py-0 text-center font-medium">
-                        Grand Total
-                      </th>
                     </tr>
                     <tr className="bg-white text-ink-700/60">
                       {tableWorkflows.flatMap((workflow) => (
@@ -1055,6 +1052,9 @@ export default function Overview() {
                           </th>
                         ))
                       ))}
+                      <th className="h-8 whitespace-nowrap border-b border-ink-100 bg-white px-2 py-0 text-center font-medium">
+                        Grand Total
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
