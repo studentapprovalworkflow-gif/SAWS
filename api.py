@@ -27,7 +27,12 @@ from auth import (
 from audit_log import log_audit_, get_audit_logs_
 from branches import list_branches_, create_branch_, delete_branch_, reactivate_branch_
 from users import create_user_, update_user_, delete_user_, reset_user_password_
-from dashboard import get_dashboard_data_, get_dashboard_rows_, get_dashboard_export_data_
+from dashboard import (
+    get_dashboard_data_,
+    get_dashboard_rows_,
+    get_dashboard_export_data_,
+    get_dashboard_conversion_report_,
+)
 from inactive import (
     submit_inactive_, list_inactive_, head_office_approve_inactive_, head_office_reject_inactive_,
     admin_approve_inactive_, admin_reject_inactive_, admin_update_inactive_, head_office_update_inactive_, delete_inactive_,
@@ -320,6 +325,8 @@ def route_action_(action, user, payload):
         return get_dashboard_rows_(user, payload)
     if action == 'dashboard.exportData':
         return get_dashboard_export_data_(user, payload)
+    if action == 'dashboard.conversionReport':
+        return get_dashboard_conversion_report_(user, payload)
 
     # ---- Admin: System / Important Links (item 9) ----
     # Plain external URLs only - no credentials are ever stored or

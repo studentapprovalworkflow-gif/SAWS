@@ -163,6 +163,10 @@ export interface DailyWorkflowCounts {
   approved: number;
   rejected: number;
   total: number;
+  monthlyActive?: number;
+  monthlyApproved?: number;
+  monthlyRejected?: number;
+  monthlyTotal?: number;
 }
 
 export interface DailyBranchWorkflowCount {
@@ -178,6 +182,9 @@ export interface StatusCount {
 export interface WorkflowSummary {
   workflow: string;
   active: number;
+  pending: number;
+  pendingAdmin: number;
+  pendingHeadOffice: number;
   approved: number;
   rejected: number;
   total: number;

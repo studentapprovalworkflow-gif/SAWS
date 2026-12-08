@@ -982,12 +982,30 @@ export default function Students() {
 // pending correction (e.g. "Pending Correction: SCM & Manager") and
 // automatically narrows down as each flagged role resubmits. Falls
 // back to the plain status label for statuses without that detail.
+function hasCorrectionResubmission(row: StudentEntry): boolean {
+  if (row.Status !== 'PENDING_CORRECTION') return false;
+  const originalRoles = rejectionHistoryForRecord(row)[0]?.forRoles;
+  if (!originalRoles?.length) return false;
+  const remainingRoles = new Set<string>(row['Rejected Roles List'] ?? []);
+  return originalRoles.some((role) => !remainingRoles.has(role));
+}
+
 function statusDisplay(row: StudentEntry): string {
   if (
-    (row.Status === 'PENDING_SCM' || row.Status === 'PENDING_CORRECTION') &&
+    row.Status === 'PENDING_SCM' &&
     row['Last Rejection Reason'] &&
     row['Last Rejected Stage']
   ) {
+    return `${row['Last Rejected Stage']} Rejected`;
+  }
+  if (
+    row.Status === 'PENDING_CORRECTION' &&
+    row['Last Rejection Reason'] &&
+    row['Last Rejected Stage']
+  ) {
+    if (hasCorrectionResubmission(row)) {
+      return `Active — ${row['Current Stage'] || STATUS_LABELS[row.Status]}`;
+    }
     return `${row['Last Rejected Stage']} Rejected`;
   }
   return row['Current Stage'] || STATUS_LABELS[row.Status] || row.Status;
@@ -1575,6 +1593,12 @@ function StudentRow({
 }) {
   const { user } = useAuth();
   const { status, phones } = computeStudentRowState(row, isAdmin, isHeadOffice, sheet, user?.role);
+  const correctionResubmitted = hasCorrectionResubmission(row);
+  const showCurrentRejectionStage = Boolean(
+    row['Last Rejection Reason'] &&
+    row['Last Rejected Stage'] &&
+    (status === 'PENDING_SCM' || (status === 'PENDING_CORRECTION' && !correctionResubmitted))
+  );
   // Admin/Head Office now see records at every stage, not just the one
   // they can act on - this keeps "needs your decision" visually distinct
   // from "someone else's status" instead of hiding the latter entirely.
@@ -1598,7 +1622,16 @@ function StudentRow({
       )}
       <td className="px-3 py-1.5 text-ink-700/70">{phones.length ? phones.map((p, i) => <div key={i} className="font-mono text-xs">{p}</div>) : <span className="text-ink-700/30 italic">—</span>}</td>
       <td className="px-3 py-1.5">
-        <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs ${STATUS_STYLES[status]}`}>{statusDisplay(row)}</span>
+        <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs ${
+          correctionResubmitted
+            ? 'bg-amber-light text-amber'
+            : STATUS_STYLES[status]
+        }`}>{statusDisplay(row)}</span>
+        {showCurrentRejectionStage && (
+          <span className="mt-1 block max-w-[220px] text-[10px] leading-3 text-ink-700/60">
+            Current: {row['Current Stage'] || STATUS_LABELS[status] || status}
+          </span>
+        )}
         {awaitingMyAction && (
           <span className="ml-1.5 inline-block rounded-full px-2 py-0.5 text-[10px] font-medium bg-amber text-white align-middle">
             Needs your decision

@@ -214,15 +214,23 @@ class DashboardMonthlyBranchCountTests(unittest.TestCase):
 
         self.assertEqual(counts_by_branch['ALPHA']['Discontinue'], {
             'active': 0, 'approved': 1, 'rejected': 0, 'total': 4,
+            'monthlyActive': 0, 'monthlyApproved': 1,
+            'monthlyRejected': 0, 'monthlyTotal': 3,
         })
         self.assertEqual(counts_by_branch['BETA']['Inactive'], {
             'active': 0, 'approved': 2, 'rejected': 0, 'total': 3,
+            'monthlyActive': 0, 'monthlyApproved': 2,
+            'monthlyRejected': 0, 'monthlyTotal': 3,
         })
         self.assertEqual(counts_by_branch['BETA']['Transfer'], {
             'active': 0, 'approved': 0, 'rejected': 0, 'total': 1,
+            'monthlyActive': 0, 'monthlyApproved': 0,
+            'monthlyRejected': 0, 'monthlyTotal': 1,
         })
         self.assertEqual(counts_by_branch['EMPTY']['Discontinue'], {
             'active': 0, 'approved': 0, 'rejected': 0, 'total': 0,
+            'monthlyActive': 0, 'monthlyApproved': 0,
+            'monthlyRejected': 0, 'monthlyTotal': 0,
         })
         self.assertEqual(
             [(entry['branch'], entry['count']) for entry in result['charts']['dailyBranchCount']],
@@ -251,11 +259,13 @@ class DashboardMonthlyBranchCountTests(unittest.TestCase):
             if item['workflow'] == 'Discontinue'
         )
         self.assertEqual(admin_discontinue, {
-            'workflow': 'Discontinue', 'active': 1, 'approved': 0,
+            'workflow': 'Discontinue', 'active': 1, 'pending': 1,
+            'pendingAdmin': 1, 'pendingHeadOffice': 1, 'approved': 0,
             'rejected': 2, 'total': 4,
         })
         self.assertEqual(head_office_discontinue, {
-            'workflow': 'Discontinue', 'active': 1, 'approved': 0,
+            'workflow': 'Discontinue', 'active': 1, 'pending': 1,
+            'pendingAdmin': 1, 'pendingHeadOffice': 1, 'approved': 0,
             'rejected': 2, 'total': 4,
         })
         branch_counts = {

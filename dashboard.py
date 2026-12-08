@@ -159,6 +159,14 @@ def _needs_role_attention_(role, workflow, row):
     return False
 
 
+def _is_role_pending_(role, workflow, row):
+    if role == config.ROLE_ADMIN:
+        return row.get('Status') in ADMIN_STATUSES
+    if role == config.ROLE_HEAD_OFFICE:
+        return row.get('Status') in HEAD_OFFICE_STATUSES
+    return _needs_role_attention_(role, workflow, row)
+
+
 def get_dashboard_data_(user, params=None):
     params = params or {}
     is_global = user['role'] in config.GLOBAL_VISIBILITY_ROLES
@@ -211,14 +219,6 @@ def get_dashboard_data_(user, params=None):
         completed_all = [r for pair in workflow_rows.values() for r in pair[1]]
         all_rows = active_all + completed_all
 
-        pending_statuses = {
-            config.STATUS_PENDING_HOF_MANAGER, config.STATUS_WAITING_FOR_HOF, config.STATUS_WAITING_FOR_MANAGER,
-            config.STATUS_PENDING_HEAD_OFFICE, config.STATUS_PENDING_ADMIN, config.STATUS_PENDING_CORRECTION,
-            config.STATUS_PENDING_SCM,
-            config.STATUS_INACTIVE_PENDING_HEAD_OFFICE, config.STATUS_INACTIVE_PENDING_ADMIN, config.STATUS_INACTIVE_PENDING_SCM,
-            config.STATUS_TRANSFER_PENDING_HEAD_OFFICE, config.STATUS_TRANSFER_PENDING_ADMIN, config.STATUS_TRANSFER_PENDING_SCM,
-        }
-
         def count_active(name):
             rows = workflow_rows.get(name)
             return len([
@@ -228,7 +228,10 @@ def get_dashboard_data_(user, params=None):
 
         def count_pending(name):
             rows = workflow_rows.get(name)
-            return len([r for r in rows[0] if r.get('Status') in pending_statuses]) if rows else 0
+            return len([
+                r for r in rows[0]
+                if _is_role_pending_(user['role'], name, r)
+            ]) if rows else 0
 
         def count_rejected(name):
             rows = workflow_rows.get(name)
@@ -241,7 +244,10 @@ def get_dashboard_data_(user, params=None):
             return len(rows[1]) if rows else 0
 
         cards = {
-            'pending': len([r for r in active_all if r.get('Status') in pending_statuses]),
+            'pending': sum(
+                count_pending(name)
+                for name in selected_workflows
+            ),
             'awaitingHeadOffice': len([r for r in active_all if r.get('Status') in (config.STATUS_PENDING_HEAD_OFFICE, config.STATUS_INACTIVE_PENDING_HEAD_OFFICE, config.STATUS_TRANSFER_PENDING_HEAD_OFFICE)]),
             'awaitingAdminApproval': len([r for r in active_all if r.get('Status') in (config.STATUS_PENDING_ADMIN, config.STATUS_INACTIVE_PENDING_ADMIN, config.STATUS_TRANSFER_PENDING_ADMIN)]),
             'approved': len(completed_all),
@@ -266,12 +272,19 @@ def get_dashboard_data_(user, params=None):
 
         workflow_comparison = []
         for name in selected_workflows:
+            active_rows = workflow_rows[name][0]
             workflow_comparison.append({
                 'workflow': name,
                 'active': count_active(name),
+                'pending': sum(
+                    1 for row in active_rows
+                    if _is_role_pending_(user['role'], name, row)
+                ),
+                'pendingAdmin': sum(1 for row in active_rows if row.get('Status') in ADMIN_STATUSES),
+                'pendingHeadOffice': sum(1 for row in active_rows if row.get('Status') in HEAD_OFFICE_STATUSES),
                 'approved': len(workflow_rows[name][1]),
                 'rejected': count_rejected(name) if is_global else 0,
-                'total': len(workflow_rows[name][0]) + len(workflow_rows[name][1]),
+                'total': len(active_rows) + len(workflow_rows[name][1]),
             })
 
         # One breakdown per workflow (not a single mixed list): each
@@ -303,7 +316,7 @@ def get_dashboard_data_(user, params=None):
                 for r in rows:
                     b = r.get('Branch') or 'Unknown'
                     branch_counts[b]['total'] += 1
-                    if r.get('Status') in pending_statuses:
+                    if _is_role_pending_(user['role'], name, r):
                         branch_counts[b]['pending'] += 1
                     else:
                         branch_counts[b]['approved'] += 1
@@ -350,7 +363,11 @@ def get_dashboard_data_(user, params=None):
             daily_branch_counts[branch] += 1
 
         branch_workflow_counts = defaultdict(
-            lambda: defaultdict(lambda: {'active': 0, 'approved': 0, 'rejected': 0, 'total': 0})
+            lambda: defaultdict(lambda: {
+                'active': 0, 'approved': 0, 'rejected': 0, 'total': 0,
+                'monthlyActive': 0, 'monthlyApproved': 0,
+                'monthlyRejected': 0, 'monthlyTotal': 0,
+            })
         )
         for name in selected_workflows:
             active, completed, _ = workflow_rows[name]
@@ -359,14 +376,30 @@ def get_dashboard_data_(user, params=None):
                 branch_workflow_count = branch_workflow_counts[branch][name]
                 if _needs_role_attention_(user['role'], name, row):
                     branch_workflow_count['active'] += 1
-                if is_global and _is_rejected_status_(name, row):
+                if _is_rejected_status_(name, row):
                     branch_workflow_count['rejected'] += 1
                 branch_workflow_count['total'] += 1
+                entry_date = _parse_dt(
+                    row.get('Entry Date') or row.get('SCM Updated Date')
+                )
+                if entry_date and (entry_date.year, entry_date.month) == (today.year, today.month):
+                    if _needs_role_attention_(user['role'], name, row):
+                        branch_workflow_count['monthlyActive'] += 1
+                    if _is_rejected_status_(name, row):
+                        branch_workflow_count['monthlyRejected'] += 1
+                    branch_workflow_count['monthlyTotal'] += 1
             for row in completed:
                 branch = str(row.get('Branch') or 'Unknown').strip() or 'Unknown'
                 branch_workflow_count = branch_workflow_counts[branch][name]
                 branch_workflow_count['approved'] += 1
                 branch_workflow_count['total'] += 1
+                entry_date = _parse_dt(
+                    row.get('Entry Date') or row.get('Approval Date')
+                    or row.get('SCM Updated Date')
+                )
+                if entry_date and (entry_date.year, entry_date.month) == (today.year, today.month):
+                    branch_workflow_count['monthlyApproved'] += 1
+                    branch_workflow_count['monthlyTotal'] += 1
 
         branch_names = set(branch_workflow_counts)
         if is_global and not requested_branches:
@@ -380,7 +413,11 @@ def get_dashboard_data_(user, params=None):
         branch_workflow_count = [
             {'branch': branch, 'workflows': {
                 name: branch_workflow_counts.get(branch, {}).get(
-                    name, {'active': 0, 'approved': 0, 'rejected': 0, 'total': 0}
+                    name, {
+                        'active': 0, 'approved': 0, 'rejected': 0, 'total': 0,
+                        'monthlyActive': 0, 'monthlyApproved': 0,
+                        'monthlyRejected': 0, 'monthlyTotal': 0,
+                    }
                 )
                 for name in selected_workflows
             }}
@@ -495,13 +532,6 @@ def get_dashboard_rows_(user, params=None):
         activity_rows.sort(key=lambda row: row['timestamp'], reverse=True)
         return {'total': len(activity_rows), 'rows': activity_rows}
 
-    pending_statuses = {
-        config.STATUS_PENDING_HOF_MANAGER, config.STATUS_WAITING_FOR_HOF, config.STATUS_WAITING_FOR_MANAGER,
-        config.STATUS_PENDING_HEAD_OFFICE, config.STATUS_PENDING_ADMIN, config.STATUS_PENDING_CORRECTION,
-        config.STATUS_PENDING_SCM,
-        config.STATUS_INACTIVE_PENDING_HEAD_OFFICE, config.STATUS_INACTIVE_PENDING_ADMIN, config.STATUS_INACTIVE_PENDING_SCM,
-        config.STATUS_TRANSFER_PENDING_HEAD_OFFICE, config.STATUS_TRANSFER_PENDING_ADMIN, config.STATUS_TRANSFER_PENDING_SCM,
-    }
     head_office_statuses = HEAD_OFFICE_STATUSES
     admin_statuses = ADMIN_STATUSES
     today = datetime.now()
@@ -545,7 +575,7 @@ def get_dashboard_rows_(user, params=None):
                 chart_status = 'Approved' if sheet == 'completed' else _short_status_label(workflow, status)
                 if chart_status != requested_status:
                     continue
-            if metric == 'pending' and status not in pending_statuses:
+            if metric == 'pending' and not _is_role_pending_(user['role'], workflow, row):
                 continue
             if metric == 'awaitingHeadOffice' and status not in head_office_statuses:
                 continue
@@ -657,6 +687,61 @@ def get_dashboard_export_data_(user, params=None):
                         if not row.get(field):
                             row[field] = value
                 rows.append(row)
+
+    return {'columns': columns, 'rows': rows}
+
+
+def get_dashboard_conversion_report_(user, params=None):
+    """Return branch-level conversion rates for approved inactive records."""
+    params = params or {}
+    allowed_roles = (config.ROLE_SCM, config.ROLE_HEAD_OFFICE, config.ROLE_ADMIN)
+    require_role_(user, allowed_roles)
+
+    is_global = user['role'] in config.GLOBAL_VISIBILITY_ROLES
+    requested_branches = (
+        _selection_values_(params, 'branches', 'branch')
+        if is_global else [str(user.get('branch') or '').strip()]
+    )
+    requested_branch_keys = {
+        branch.casefold() for branch in requested_branches if branch
+    }
+
+    branch_counts = defaultdict(lambda: {'approved': 0, 'converted': 0})
+    for row in read_sheet_as_objects_(config.SHEET_INACTIVE_COMPLETED):
+        status = row.get('Status')
+        if status not in (config.STATUS_INACTIVE_APPROVED, config.STATUS_INACTIVE_CONVERTED):
+            continue
+        if not _is_selected_branch_(
+            row, requested_branch_keys, require_branch=not is_global
+        ):
+            continue
+        if not _in_date_range(row, params.get('dateFrom'), params.get('dateTo')):
+            continue
+
+        branch = str(row.get('Branch') or '').strip() or 'Unknown'
+        branch_counts[branch]['approved'] += 1
+        if status == config.STATUS_INACTIVE_CONVERTED:
+            branch_counts[branch]['converted'] += 1
+
+    columns = [
+        'Area / Branch',
+        'Approved Inactive Records',
+        'Converted to Discontinue',
+        'Not Converted',
+        'Conversion Rate',
+    ]
+    rows = []
+    for branch in sorted(branch_counts):
+        counts = branch_counts[branch]
+        approved = counts['approved']
+        converted = counts['converted']
+        rows.append({
+            'Area / Branch': branch,
+            'Approved Inactive Records': approved,
+            'Converted to Discontinue': converted,
+            'Not Converted': approved - converted,
+            'Conversion Rate': converted / approved if approved else None,
+        })
 
     return {'columns': columns, 'rows': rows}
 

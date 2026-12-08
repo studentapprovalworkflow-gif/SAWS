@@ -43,6 +43,7 @@ class DashboardExportTests(unittest.TestCase):
             ],
             config.SHEET_INACTIVE_COMPLETED: [
                 {
+                    'Branch': 'ALPHA',
                     'Status': config.STATUS_INACTIVE_CONVERTED,
                     'Converted To Discontinue MID': 'D-1',
                     'Converted Date': '2026-11-16',
@@ -87,6 +88,97 @@ class DashboardExportTests(unittest.TestCase):
     def test_manager_cannot_use_dashboard_data_export(self):
         with self.assertRaises(ApiError):
             self._export({'role': config.ROLE_MANAGER, 'branch': 'ALPHA'})
+
+    def test_conversion_report_calculates_branch_rates_and_respects_branch_scope(self):
+        self.sheets[config.SHEET_INACTIVE_COMPLETED].extend([
+            {
+                'Branch': 'ALPHA',
+                'Status': config.STATUS_INACTIVE_APPROVED,
+                'Approval Date': '2026-11-20',
+            },
+            {
+                'Branch': 'BETA',
+                'Status': config.STATUS_INACTIVE_APPROVED,
+                'Approval Date': '2026-11-20',
+            },
+        ])
+        with patch.object(
+            dashboard,
+            'read_sheet_as_objects_',
+            side_effect=lambda sheet_name: self.sheets[sheet_name],
+        ):
+            result = dashboard.get_dashboard_conversion_report_(
+                {'role': config.ROLE_ADMIN, 'branch': ''}
+            )
+            scm_result = dashboard.get_dashboard_conversion_report_(
+                {'role': config.ROLE_SCM, 'branch': 'ALPHA'}
+            )
+
+        self.assertEqual(result['columns'][-1], 'Conversion Rate')
+        self.assertEqual(result['rows'], [
+            {
+                'Area / Branch': 'ALPHA',
+                'Approved Inactive Records': 2,
+                'Converted to Discontinue': 1,
+                'Not Converted': 1,
+                'Conversion Rate': 0.5,
+            },
+            {
+                'Area / Branch': 'BETA',
+                'Approved Inactive Records': 1,
+                'Converted to Discontinue': 0,
+                'Not Converted': 1,
+                'Conversion Rate': 0.0,
+            },
+        ])
+        self.assertEqual(
+            [row['Area / Branch'] for row in scm_result['rows']],
+            ['ALPHA'],
+        )
+
+    def test_conversion_report_applies_approval_date_range_and_rejects_manager(self):
+        self.sheets[config.SHEET_INACTIVE_COMPLETED].extend([
+            {
+                'Branch': 'ALPHA',
+                'Status': config.STATUS_INACTIVE_APPROVED,
+                'Approval Date': '2026-11-20',
+            },
+            {
+                'Branch': 'BETA',
+                'Status': config.STATUS_INACTIVE_APPROVED,
+                'Approval Date': '2026-11-20',
+            },
+        ])
+        with patch.object(
+            dashboard,
+            'read_sheet_as_objects_',
+            side_effect=lambda sheet_name: self.sheets[sheet_name],
+        ):
+            result = dashboard.get_dashboard_conversion_report_(
+                {'role': config.ROLE_ADMIN, 'branch': ''},
+                {'dateFrom': '2026-11-01', 'dateTo': '2026-11-30'},
+            )
+            with self.assertRaises(ApiError):
+                dashboard.get_dashboard_conversion_report_(
+                    {'role': config.ROLE_MANAGER, 'branch': 'ALPHA'}
+                )
+
+        self.assertEqual(result['rows'], [
+            {
+                'Area / Branch': 'ALPHA',
+                'Approved Inactive Records': 1,
+                'Converted to Discontinue': 0,
+                'Not Converted': 1,
+                'Conversion Rate': 0.0,
+            },
+            {
+                'Area / Branch': 'BETA',
+                'Approved Inactive Records': 1,
+                'Converted to Discontinue': 0,
+                'Not Converted': 1,
+                'Conversion Rate': 0.0,
+            },
+        ])
 
 
 if __name__ == '__main__':

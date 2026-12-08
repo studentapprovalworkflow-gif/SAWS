@@ -31,6 +31,7 @@ class DashboardStatusDistributionRowsTests(unittest.TestCase):
             ],
             config.SHEET_TRANSFER_RESPONSE: [],
             config.SHEET_TRANSFER_COMPLETED: [],
+            config.SHEET_AUDITLOGS: [],
         }
 
     def _get_rows(self, params):
@@ -68,6 +69,56 @@ class DashboardStatusDistributionRowsTests(unittest.TestCase):
     def test_requires_workflow_for_status_distribution(self):
         with self.assertRaises(ApiError):
             self._get_rows({'metric': 'statusDistribution', 'status': 'Approved'})
+
+    def test_admin_pending_rows_only_include_admin_stage(self):
+        with patch.object(
+            dashboard,
+            'read_sheet_as_objects_',
+            side_effect=lambda sheet_name: self.sheets[sheet_name],
+        ):
+            result = dashboard.get_dashboard_rows_(
+                {'role': config.ROLE_ADMIN, 'branch': ''},
+                {'metric': 'pending'},
+            )
+
+        self.assertEqual([row['mid'] for row in result['rows']], ['D-1', 'D-2'])
+
+    def test_head_office_pending_rows_only_include_head_office_stage(self):
+        with patch.object(
+            dashboard,
+            'read_sheet_as_objects_',
+            side_effect=lambda sheet_name: self.sheets[sheet_name],
+        ):
+            result = dashboard.get_dashboard_rows_(
+                {'role': config.ROLE_HEAD_OFFICE, 'branch': ''},
+                {'metric': 'pending'},
+            )
+
+        self.assertEqual([row['mid'] for row in result['rows']], ['I-1'])
+
+    def test_pending_cards_use_the_signed_in_role_stage(self):
+        with (
+            patch.object(
+                dashboard,
+                'read_sheet_as_objects_',
+                side_effect=lambda sheet_name: self.sheets[sheet_name],
+            ),
+            patch.object(
+                dashboard,
+                'get_cached_',
+                side_effect=lambda _key, _ttl, producer: producer(),
+            ),
+            patch.object(dashboard, 'list_branches_', return_value=[]),
+        ):
+            admin_result = dashboard.get_dashboard_data_(
+                {'role': config.ROLE_ADMIN, 'branch': ''},
+            )
+            head_office_result = dashboard.get_dashboard_data_(
+                {'role': config.ROLE_HEAD_OFFICE, 'branch': ''},
+            )
+
+        self.assertEqual(admin_result['cards']['pending'], 2)
+        self.assertEqual(head_office_result['cards']['pending'], 1)
 
 
 if __name__ == '__main__':

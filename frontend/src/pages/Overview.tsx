@@ -10,7 +10,10 @@ import {
   Tooltip,
   CartesianGrid,
   BarChart,
+  PieChart,
+  Pie,
   Bar,
+  Legend,
   LabelList,
   Cell
 } from 'recharts';
@@ -29,7 +32,9 @@ import {
   XCircle,
   CalendarDays,
   CalendarRange,
+  BarChart3,
   Loader2,
+  Table2,
   Trash2,
   type LucideIcon
 } from 'lucide-react';
@@ -97,6 +102,11 @@ interface DashboardExportData {
   rows: Record<string, string | number | null>[];
 }
 
+interface AreaConversionReport {
+  columns: string[];
+  rows: Record<string, string | number | null>[];
+}
+
 type DashboardSelection =
   | { kind: 'metric'; metric: OverviewMetric }
   | { kind: 'status'; workflow: DashboardWorkflow; status: string }
@@ -117,12 +127,6 @@ const BLUE_SHADES = ['#0B3B66', '#0E4E85', '#1568A6', '#2685C4', '#3E93C9', '#6E
 function shadeForRank(index: number) {
   return BLUE_SHADES[Math.min(index, BLUE_SHADES.length - 1)];
 }
-// Pick a legible label color for the count printed inside/at the end of a
-// bar - dark bars need white text, the lightest one or two need dark text.
-function labelColorForRank(index: number) {
-  return index >= BLUE_SHADES.length - 2 ? '#0E1230' : '#fff';
-}
-
 function conversionErrorText(error: unknown) {
   if (error instanceof ApiError) {
     const messages: Record<string, string> = {
@@ -311,6 +315,8 @@ export default function Overview() {
   const [conversionMid, setConversionMid] = useState('');
   const tableWorkflows = (['Discontinue', 'Inactive', 'Transfer'] as const)
     .filter((workflow) => !workflowFilters.length || workflowFilters.includes(workflow));
+  const [tableCountMode, setTableCountMode] = useState<'monthly' | 'total'>('monthly');
+  const [branchWorkflowView, setBranchWorkflowView] = useState<'table' | 'chart'>('table');
   const [conversionFields, setConversionFields] = useState<InactiveConversionFields>(EMPTY_CONVERSION_FIELDS);
   const [conversionScreenshots, setConversionScreenshots] = useState<File[]>([]);
   const [conversionScreenshotPreviews, setConversionScreenshotPreviews] = useState<string[]>([]);
@@ -595,6 +601,29 @@ export default function Overview() {
   const branchLabel = hasFullVisibility
     ? branchFilters.length ? branchFilters.join(', ') : 'All branches'
     : user?.branch || 'My branch';
+  const branchWorkflowChartData = (data?.charts.branchWorkflowCount ?? []).map((entry) => {
+    const totals = tableWorkflows.reduce(
+      (result, workflow) => {
+        const counts = entry.workflows[workflow];
+        result.active += tableCountMode === 'monthly'
+          ? counts?.monthlyActive ?? 0
+          : counts?.active ?? 0;
+        result.approved += tableCountMode === 'monthly'
+          ? counts?.monthlyApproved ?? 0
+          : counts?.approved ?? 0;
+        result.rejected += tableCountMode === 'monthly'
+          ? counts?.monthlyRejected ?? 0
+          : counts?.rejected ?? 0;
+        return result;
+      },
+      { active: 0, approved: 0, rejected: 0 },
+    );
+    return {
+      branch: entry.branch,
+      ...totals,
+      stackTotal: totals.active + totals.approved + totals.rejected,
+    };
+  });
   const workflowLabel = workflowFilters.length ? workflowFilters.join(', ') : 'All workflows';
   const workflowPath = (workflow: string) => {
     if (workflow === 'Inactive') return '/inactive';
@@ -686,6 +715,43 @@ export default function Overview() {
     }
   }
 
+  async function handleAreaConversionDownload() {
+    setDownloading(true);
+    setDownloadOpen(false);
+    setDownloadError(null);
+    try {
+      const report = await callApi<AreaConversionReport>('dashboard.conversionReport', {
+        ...(hasFullVisibility && branchFilters.length ? { branches: branchFilters } : {}),
+        ...(dateFrom ? { dateFrom } : {}),
+        ...(dateTo ? { dateTo } : {})
+      });
+      const worksheet = XLSX.utils.aoa_to_sheet([
+        report.columns,
+        ...report.rows.map((row) => report.columns.map((column) => row[column] ?? ''))
+      ]);
+      const rateColumn = report.columns.indexOf('Conversion Rate');
+      if (rateColumn >= 0) {
+        report.rows.forEach((_, index) => {
+          const address = XLSX.utils.encode_cell({ r: index + 1, c: rateColumn });
+          if (worksheet[address]) worksheet[address].z = '0.00%';
+        });
+      }
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, 'Conversion by Area');
+      XLSX.writeFile(
+        workbook,
+        `area_wise_conversion_report_${new Date().toISOString().slice(0, 10)}.xlsx`
+      );
+    } catch (error) {
+      const detail = error instanceof ApiError
+        ? error.code
+        : error instanceof Error ? error.message : 'Unexpected error';
+      setDownloadError(`Could not download conversion report: ${detail}`);
+    } finally {
+      setDownloading(false);
+    }
+  }
+
   function toggleDownloadMenu() {
     if (downloadOpen) {
       setDownloadOpen(false);
@@ -748,6 +814,9 @@ export default function Overview() {
                     </button>
                     <button onClick={() => setDownloadMenuLevel('data')} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-left hover:bg-paper">
                       <FileSpreadsheet size={15} /> Data
+                    </button>
+                    <button onClick={() => void handleAreaConversionDownload()} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-left hover:bg-paper">
+                      <FileSpreadsheet size={15} /> Area Conversion (.xlsx)
                     </button>
                   </>
                 ) : (
@@ -1010,7 +1079,13 @@ export default function Overview() {
                   <p className="text-sm font-medium">{w.workflow}</p>
                   <div className={`grid ${hasFullVisibility ? 'grid-cols-4' : 'grid-cols-3'} gap-2 mt-3 text-center`}>
                     <button type="button" onClick={() => openWorkflowPage(w.workflow, 'active')} aria-label={`Open ${w.workflow} active records`} className="rounded hover:bg-paper focus:outline-none focus:ring-2 focus:ring-ink-900">
-                      <p className="text-xs text-ink-700/50">Active</p><p className="font-display text-xl text-amber">{w.active}</p>
+                      <p className="text-xs text-ink-700/50">Pending</p>
+                      <p className="font-display text-xl text-amber">{w.pending}</p>
+                      {hasFullVisibility && (
+                        <p className="mt-1 text-[10px] leading-4 text-ink-700/60">
+                          Admin: {w.pendingAdmin}<br />Head Office: {w.pendingHeadOffice}
+                        </p>
+                      )}
                     </button>
                     <button type="button" onClick={() => openWorkflowPage(w.workflow, 'completed')} aria-label={`Open ${w.workflow} approved records`} className="rounded hover:bg-paper focus:outline-none focus:ring-2 focus:ring-ink-900">
                       <p className="text-xs text-ink-700/50">Approved</p><p className="font-display text-xl text-approve">{w.approved}</p>
@@ -1030,7 +1105,57 @@ export default function Overview() {
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
             <div className="bg-white rounded-lg border border-ink-100 shadow-panel p-5 flex flex-col min-w-0 lg:col-span-2">
-              <h3 className="text-sm font-medium mb-3 shrink-0">Total records by branch and workflow</h3>
+              <div className="flex items-center justify-between mb-3 shrink-0">
+                <h3 className="text-sm font-medium">Records by branch and workflow</h3>
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <div className="inline-flex rounded-md border border-ink-200 bg-paper p-0.5" role="group" aria-label="Count period">
+                    {(['monthly', 'total'] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => setTableCountMode(mode)}
+                        aria-pressed={tableCountMode === mode}
+                        className={`rounded px-3 py-1 text-xs font-medium transition-colors ${
+                          tableCountMode === mode
+                            ? 'bg-ink-900 text-white'
+                            : 'text-ink-700/60 hover:text-ink-900'
+                        }`}
+                      >
+                        {mode === 'monthly' ? 'Monthly' : 'Total'}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="inline-flex rounded-md border border-ink-200 bg-paper p-0.5" role="group" aria-label="Display mode">
+                    <button
+                      type="button"
+                      onClick={() => setBranchWorkflowView('table')}
+                      aria-pressed={branchWorkflowView === 'table'}
+                      className={`inline-flex items-center gap-1.5 rounded px-3 py-1 text-xs font-medium transition-colors ${
+                        branchWorkflowView === 'table'
+                          ? 'bg-ink-900 text-white'
+                          : 'text-ink-700/60 hover:text-ink-900'
+                      }`}
+                    >
+                      <Table2 size={13} />
+                      Table
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBranchWorkflowView('chart')}
+                      aria-pressed={branchWorkflowView === 'chart'}
+                      className={`inline-flex items-center gap-1.5 rounded px-3 py-1 text-xs font-medium transition-colors ${
+                        branchWorkflowView === 'chart'
+                          ? 'bg-ink-900 text-white'
+                          : 'text-ink-700/60 hover:text-ink-900'
+                      }`}
+                    >
+                      <BarChart3 size={13} />
+                      Chart
+                    </button>
+                  </div>
+                </div>
+              </div>
+              {branchWorkflowView === 'table' ? (
               <div className="branch-workflow-scroll relative max-h-[448px] overflow-y-auto overflow-x-auto bg-white">
                 <table className="branch-workflow-table w-full min-w-[760px] border-separate border-spacing-0 text-xs text-right">
                   <thead className="sticky top-0 z-30 bg-white">
@@ -1039,14 +1164,14 @@ export default function Overview() {
                         Branch
                       </th>
                       {tableWorkflows.map((workflow) => (
-                        <th key={workflow} colSpan={hasFullVisibility ? 4 : 3} className="h-8 border-b border-ink-100 bg-white px-2 py-0 text-center font-medium">
+                        <th key={workflow} colSpan={4} className="h-8 border-b border-ink-100 bg-white px-2 py-0 text-center font-medium">
                           {workflow}
                         </th>
                       ))}
                     </tr>
                     <tr className="bg-white text-ink-700/60">
                       {tableWorkflows.flatMap((workflow) => (
-                        (hasFullVisibility ? ['Active', 'Approved', 'Rejected', 'Total'] : ['Active', 'Approved', 'Total']).map((label) => (
+                        ['Active', 'Approved', 'Rejected', 'Total'].map((label) => (
                           <th key={`${workflow}-${label}`} className="h-8 border-b border-ink-100 bg-white px-2 py-0 font-medium">
                             {label}
                           </th>
@@ -1063,24 +1188,41 @@ export default function Overview() {
                         <th className="branch-workflow-branch-cell h-8 px-2 py-0 text-left font-medium whitespace-nowrap">{entry.branch}</th>
                         {tableWorkflows.flatMap((workflow) => {
                             const counts = entry.workflows[workflow];
+                            const active = tableCountMode === 'monthly'
+                              ? counts?.monthlyActive ?? 0
+                              : counts?.active ?? 0;
+                            const approved = tableCountMode === 'monthly'
+                              ? counts?.monthlyApproved ?? 0
+                              : counts?.approved ?? 0;
+                            const rejected = tableCountMode === 'monthly'
+                              ? counts?.monthlyRejected ?? 0
+                              : counts?.rejected ?? 0;
+                            const total = tableCountMode === 'monthly'
+                              ? counts?.monthlyTotal ?? 0
+                              : counts?.total ?? 0;
                             const workflowCounts = [
-                              <td key={`${workflow}-active`} className="h-8 px-2 py-0">{counts?.active ?? 0}</td>,
-                              <td key={`${workflow}-approved`} className="h-8 px-2 py-0">{counts?.approved ?? 0}</td>,
-                              ...(hasFullVisibility ? [
-                                <td key={`${workflow}-rejected`} className="h-8 px-2 py-0 text-reject">{counts?.rejected ?? 0}</td>
-                              ] : []),
-                              <td key={`${workflow}-total`} className="h-8 px-2 py-0 font-medium">{counts?.total ?? 0}</td>
+                              <td key={`${workflow}-active`} className="h-8 px-2 py-0">{active}</td>,
+                              <td key={`${workflow}-approved`} className="h-8 px-2 py-0">{approved}</td>,
+                              <td key={`${workflow}-rejected`} className="h-8 px-2 py-0 text-reject">{rejected}</td>,
+                              <td key={`${workflow}-total`} className="h-8 px-2 py-0 font-medium">{total}</td>
                             ];
                             return workflowCounts;
                           })}
                         <td className="h-8 px-2 py-0 font-semibold">
-                          {tableWorkflows.reduce((total, workflow) => total + (entry.workflows[workflow]?.total ?? 0), 0)}
+                          {tableWorkflows.reduce(
+                            (total, workflow) => total + (
+                              tableCountMode === 'monthly'
+                                ? entry.workflows[workflow]?.monthlyTotal ?? 0
+                                : entry.workflows[workflow]?.total ?? 0
+                            ),
+                            0,
+                          )}
                         </td>
                       </tr>
                     ))}
                     {data.charts.branchWorkflowCount.length === 0 && (
                       <tr>
-                        <td colSpan={2 + (hasFullVisibility ? 4 : 3) * tableWorkflows.length} className="px-2 py-6 text-center text-ink-700/50">
+                        <td colSpan={2 + 4 * tableWorkflows.length} className="px-2 py-6 text-center text-ink-700/50">
                           No branch records found.
                         </td>
                       </tr>
@@ -1088,93 +1230,178 @@ export default function Overview() {
                   </tbody>
                 </table>
               </div>
+              ) : (
+                <div className="branch-workflow-scroll max-h-[448px] overflow-y-auto overflow-x-hidden bg-white">
+                  {branchWorkflowChartData.length ? (
+                    <div
+                      style={{
+                        width: Math.max(700, branchWorkflowChartData.length * 58),
+                        height: 360,
+                      }}
+                    >
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart
+                          data={branchWorkflowChartData}
+                          margin={{ top: 20, right: 20, bottom: 16, left: 8 }}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" />
+                          <XAxis
+                            dataKey="branch"
+                            tick={{ fontSize: 10 }}
+                            interval={0}
+                            angle={-35}
+                            textAnchor="end"
+                            height={64}
+                          />
+                          <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
+                          <Tooltip
+                            cursor={{ fill: 'rgba(15, 23, 42, 0.04)' }}
+                            content={({ active, payload, label }) => {
+                              if (!active || !payload?.length) return null;
+                              const visibleItems = payload.filter((item) => item.value !== undefined);
+                              const total = visibleItems.reduce(
+                                (sum, item) => sum + Number(item.value ?? 0),
+                                0,
+                              );
+                              return (
+                                <div className="min-w-[180px] rounded-lg border border-ink-100 bg-white p-3 shadow-panel">
+                                  <p className="mb-2 border-b border-ink-100 pb-2 text-sm font-semibold text-ink-900">
+                                    {label}
+                                  </p>
+                                  <div className="space-y-1.5">
+                                    {visibleItems.map((item) => (
+                                      <div key={item.dataKey} className="flex items-center justify-between gap-5 text-xs">
+                                        <span className="flex items-center gap-2 text-ink-700/70">
+                                          <span
+                                            className="h-2 w-2 rounded-full"
+                                            style={{ backgroundColor: item.color }}
+                                          />
+                                          {item.name}
+                                        </span>
+                                        <span className="font-semibold tabular-nums text-ink-900">
+                                          {item.value}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                  <div className="mt-2 flex items-center justify-between border-t border-ink-100 pt-2 text-xs">
+                                    <span className="font-medium text-ink-700">Stack total</span>
+                                    <span className="font-semibold tabular-nums text-ink-900">{total}</span>
+                                  </div>
+                                </div>
+                              );
+                            }}
+                          />
+                          <Legend />
+                          <Bar dataKey="active" name="Active" stackId="records" fill="#3478d4" />
+                          <Bar dataKey="approved" name="Approved" stackId="records" fill="#ed6b3b" />
+                          <Bar dataKey="rejected" name="Rejected" stackId="records" fill="#b7b7b7">
+                            <LabelList
+                              dataKey="stackTotal"
+                              position="top"
+                              fill="#374151"
+                              fontSize={10}
+                              formatter={(value: number) => value || ''}
+                            />
+                          </Bar>
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  ) : (
+                    <p className="py-6 text-center text-xs text-ink-700/50">No branch records found.</p>
+                  )}
+                </div>
+              )}
             </div>
 
             {(['Discontinue', 'Inactive', 'Transfer'] as const)
               .filter((workflow) => !workflowFilters.length || workflowFilters.includes(workflow))
               .map((workflow) => {
               const rows = data.charts.statusDistribution[workflow];
+              const statusTotal = rows.reduce((total, entry) => total + entry.count, 0);
               return (
                 <div key={workflow} className={`bg-white rounded-lg border border-ink-100 shadow-panel p-5 flex flex-col ${workflow === 'Discontinue' ? 'lg:col-span-2' : ''}`}>
-                  <h3 className="text-sm font-medium mb-3 shrink-0">Status distribution — {workflow}</h3>
-                  <div className="flex-1 min-h-[220px]">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart
-                        data={rows}
-                        layout={workflow === 'Discontinue' ? 'horizontal' : 'vertical'}
-                        margin={workflow === 'Discontinue'
-                          ? { left: 8, right: 24, top: 12, bottom: 36 }
-                          : { left: 8, right: 24, top: 4, bottom: 4 }}
-                      >
-                        <CartesianGrid
-                          strokeDasharray="3 3"
-                          stroke="#eee"
-                          horizontal={workflow !== 'Discontinue'}
-                          vertical={workflow === 'Discontinue'}
-                        />
-                        <XAxis
-                          type={workflow === 'Discontinue' ? 'category' : 'number'}
-                          dataKey={workflow === 'Discontinue' ? 'status' : undefined}
-                          allowDecimals={false}
-                          tick={{ fontSize: 10 }}
-                          angle={workflow === 'Discontinue' ? -30 : 0}
-                          textAnchor={workflow === 'Discontinue' ? 'end' : 'middle'}
-                          height={workflow === 'Discontinue' ? 72 : undefined}
-                          interval={workflow === 'Discontinue' ? 0 : undefined}
-                        />
-                        <YAxis
-                          type={workflow === 'Discontinue' ? 'number' : 'category'}
-                          dataKey={workflow === 'Discontinue' ? undefined : 'status'}
-                          tick={{ fontSize: 10 }}
-                          width={workflow === 'Discontinue' ? undefined : 140}
-                          allowDecimals={false}
-                        />
-                        <Tooltip />
-                        <Bar
-                          dataKey="count"
-                          radius={workflow === 'Discontinue' ? [4, 4, 0, 0] : [0, 4, 4, 0]}
-                          barSize={workflow === 'Discontinue' ? 28 : 18}
-                          cursor={hasFullVisibility ? 'pointer' : 'default'}
-                          onClick={hasFullVisibility
-                            ? (entry) => openStatusDistribution(workflow, String(entry.status ?? ''))
-                            : undefined}
-                        >
-                          {workflow === 'Discontinue' ? (
-                            <LabelList dataKey="count" position="top" fill="#0E1230" fontSize={10} />
-                          ) : (
-                            <LabelList
+                  <div className="mb-3 flex items-center justify-between gap-3 shrink-0">
+                    <h3 className="text-sm font-medium">Status distribution — {workflow}</h3>
+                    <span className="rounded-full bg-paper px-2.5 py-1 text-[11px] font-medium tabular-nums text-ink-700/70">
+                      Total: {statusTotal}
+                    </span>
+                  </div>
+                  <div className="h-[300px] w-full">
+                    {rows.length ? (
+                      workflow === 'Discontinue' ? (
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={rows} margin={{ left: 8, right: 24, top: 12, bottom: 36 }}>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#eee" horizontal={false} />
+                            <XAxis
+                              dataKey="status"
+                              tick={{ fontSize: 10 }}
+                              angle={-30}
+                              textAnchor="end"
+                              height={72}
+                              interval={0}
+                            />
+                            <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
+                            <Tooltip />
+                            <Bar
                               dataKey="count"
-                              content={(props: {
-                                x?: number | string; y?: number | string;
-                                width?: number | string; height?: number | string;
-                                value?: number | string; index?: number;
-                              }) => {
-                                const x = Number(props.x ?? 0);
-                                const y = Number(props.y ?? 0);
-                                const width = Number(props.width ?? 0);
-                                const height = Number(props.height ?? 0);
-                                const index = props.index ?? 0;
+                              radius={[4, 4, 0, 0]}
+                              barSize={28}
+                              cursor={hasFullVisibility ? 'pointer' : 'default'}
+                              onClick={hasFullVisibility
+                                ? (entry) => openStatusDistribution(workflow, String(entry.status ?? ''))
+                                : undefined}
+                            >
+                              <LabelList dataKey="count" position="top" fill="#0E1230" fontSize={10} />
+                              {rows.map((entry, index) => (
+                                <Cell key={entry.status} fill={shadeForRank(index)} />
+                              ))}
+                            </Bar>
+                          </BarChart>
+                        </ResponsiveContainer>
+                      ) : (
+                        <ResponsiveContainer width="100%" height="100%">
+                          <PieChart margin={{ top: 20, right: 56, bottom: 20, left: 56 }}>
+                            <Tooltip />
+                            <Pie
+                              data={rows}
+                              dataKey="count"
+                              nameKey="status"
+                              cx="50%"
+                              cy="50%"
+                              outerRadius="64%"
+                              label={({ x, cx, y, name, percent }) => {
+                                const labelX = Number(x ?? 0);
                                 return (
                                   <text
-                                    x={x + width - 6}
-                                    y={y + height / 2}
-                                    dy={4}
-                                    textAnchor="end"
-                                    fontSize={11}
-                                    fill={labelColorForRank(index)}
+                                    x={labelX}
+                                    y={Number(y ?? 0)}
+                                    textAnchor={labelX > Number(cx ?? 0) ? 'start' : 'end'}
+                                    fill="#0E1230"
+                                    fontSize={10}
+                                    fontWeight={500}
                                   >
-                                    {props.value}
+                                    <tspan x={labelX} dy="-0.2em">{name}</tspan>
+                                    <tspan x={labelX} dy="1.25em">{Math.round(Number(percent ?? 0) * 100)}%</tspan>
                                   </text>
                                 );
                               }}
-                            />
-                          )}
-                          {rows.map((entry, index) => (
-                            <Cell key={entry.status} fill={shadeForRank(index)} />
-                          ))}
-                        </Bar>
-                      </BarChart>
-                    </ResponsiveContainer>
+                              labelLine={{ stroke: '#64748b', strokeWidth: 1 }}
+                              cursor={hasFullVisibility ? 'pointer' : 'default'}
+                              onClick={hasFullVisibility
+                                ? (entry) => openStatusDistribution(workflow, String(entry.status ?? ''))
+                                : undefined}
+                            >
+                              {rows.map((entry, index) => (
+                                <Cell key={entry.status} fill={shadeForRank(index)} />
+                              ))}
+                            </Pie>
+                          </PieChart>
+                        </ResponsiveContainer>
+                      )
+                    ) : (
+                      <p className="py-6 text-center text-xs text-ink-700/50">No status counts found.</p>
+                    )}
                   </div>
                 </div>
               );
