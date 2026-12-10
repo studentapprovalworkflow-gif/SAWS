@@ -539,7 +539,10 @@ export default function Overview() {
       });
     },
     enabled: !!dashboardSelection && (
-      hasFullVisibility || dashboardSelection.kind === 'branchEntries' || dashboardSelection.kind === 'branchActivity'
+      hasFullVisibility ||
+      user?.role === 'SCM' ||
+      dashboardSelection.kind === 'branchEntries' ||
+      dashboardSelection.kind === 'branchActivity'
     )
   });
   const dashboardRows = dashboardRowsQuery.data?.rows ?? [];
@@ -1040,7 +1043,7 @@ export default function Overview() {
           <>
           <div className={`grid grid-cols-2 md:grid-cols-3 ${hasFullVisibility ? 'lg:grid-cols-6' : 'lg:grid-cols-5'} gap-4`}>
             {visibleCardDefs.map(({ key, label, accent, tint, icon: Icon }) => (
-              hasFullVisibility ? (
+              hasFullVisibility || (user?.role === 'SCM' && key === 'approved') ? (
                 <button
                   key={key}
                   type="button"
@@ -1756,8 +1759,13 @@ export default function Overview() {
                         <td className="break-words px-3 py-2 align-top">{row.workflow}</td>
                         <td className="break-words px-3 py-2 align-top">{row.currentStatus}</td>
                         <td className="px-3 py-2 align-top">
-                          <button type="button" onClick={() => openDashboardRow(row)} className="rounded-md bg-ink-900 px-3 py-1.5 text-xs text-white hover:bg-ink-700">
-                            Open actions
+                          <button
+                            type="button"
+                            onClick={() => openDashboardRow(row)}
+                            aria-label={`View details for ${row.studentName} (${row.mid})`}
+                            className="rounded-md bg-ink-900 px-3 py-1.5 text-xs text-white hover:bg-ink-700"
+                          >
+                            View details
                           </button>
                         </td>
                       </tr>
