@@ -321,7 +321,7 @@ export default function Overview() {
     : ['Active', 'Approved', 'Rejected', 'Total'];
   const [tableCountMode, setTableCountMode] = useState<'monthly' | 'total'>('monthly');
   const [branchWorkflowView, setBranchWorkflowView] = useState<'table' | 'chart'>(
-    user?.role === 'Head Office' ? 'chart' : 'table'
+    hasFullVisibility ? 'chart' : 'table'
   );
   const [conversionFields, setConversionFields] = useState<InactiveConversionFields>(EMPTY_CONVERSION_FIELDS);
   const [conversionScreenshots, setConversionScreenshots] = useState<File[]>([]);
@@ -638,9 +638,6 @@ export default function Overview() {
           result.headOfficeRejected += tableCountMode === 'monthly'
             ? counts?.monthlyHeadOfficeRejected ?? 0
             : counts?.headOfficeRejected ?? 0;
-          result.otherRejected += tableCountMode === 'monthly'
-            ? counts?.monthlyOtherRejected ?? 0
-            : counts?.otherRejected ?? 0;
         }
         return result;
       },
@@ -652,14 +649,13 @@ export default function Overview() {
         rejected: 0,
         adminRejected: 0,
         headOfficeRejected: 0,
-        otherRejected: 0,
       },
     );
     const activeTotal = user?.role === 'Head Office'
       ? totals.adminActive + totals.headOfficeActive
       : totals.active;
     const rejectedTotal = user?.role === 'Head Office'
-      ? totals.adminRejected + totals.headOfficeRejected + totals.otherRejected
+      ? totals.adminRejected + totals.headOfficeRejected
       : totals.rejected;
     return {
       branch: entry.branch,
@@ -1351,8 +1347,7 @@ export default function Overview() {
                           {user?.role === 'Head Office' ? (
                             <>
                               <Bar dataKey="adminRejected" name="Admin Rejected" stackId="records" fill="#dc2626" />
-                              <Bar dataKey="headOfficeRejected" name="Head Office Rejected" stackId="records" fill="#9333ea" />
-                              <Bar dataKey="otherRejected" name="Other Rejected" stackId="records" fill="#9ca3af">
+                              <Bar dataKey="headOfficeRejected" name="Head Office Rejected" stackId="records" fill="#9333ea">
                                 <LabelList
                                   dataKey="stackTotal"
                                   position="top"

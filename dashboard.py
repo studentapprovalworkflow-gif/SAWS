@@ -391,10 +391,8 @@ def get_dashboard_data_(user, params=None):
                     'monthlyHeadOfficeActive': 0,
                     'adminRejected': 0,
                     'headOfficeRejected': 0,
-                    'otherRejected': 0,
                     'monthlyAdminRejected': 0,
                     'monthlyHeadOfficeRejected': 0,
-                    'monthlyOtherRejected': 0,
                 })
             return counts
 
@@ -422,8 +420,9 @@ def get_dashboard_data_(user, params=None):
                         rejected_count_key = {
                             'Admin': 'adminRejected',
                             'Head Office': 'headOfficeRejected',
-                        }.get(rejected_stage, 'otherRejected')
-                        branch_workflow_count[rejected_count_key] += 1
+                        }.get(rejected_stage)
+                        if rejected_count_key:
+                            branch_workflow_count[rejected_count_key] += 1
                 branch_workflow_count['total'] += 1
                 entry_date = _parse_dt(
                     row.get('Entry Date') or row.get('SCM Updated Date')
@@ -442,11 +441,9 @@ def get_dashboard_data_(user, params=None):
                             monthly_rejected_count_key = {
                                 'Admin': 'monthlyAdminRejected',
                                 'Head Office': 'monthlyHeadOfficeRejected',
-                            }.get(
-                                rejected_stage,
-                                'monthlyOtherRejected',
-                            )
-                            branch_workflow_count[monthly_rejected_count_key] += 1
+                            }.get(rejected_stage)
+                            if monthly_rejected_count_key:
+                                branch_workflow_count[monthly_rejected_count_key] += 1
                     branch_workflow_count['monthlyTotal'] += 1
             for row in completed:
                 branch = str(row.get('Branch') or 'Unknown').strip() or 'Unknown'

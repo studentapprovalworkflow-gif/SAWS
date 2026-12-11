@@ -174,10 +174,8 @@ export interface DailyWorkflowCounts {
   monthlyHeadOfficeActive?: number;
   adminRejected?: number;
   headOfficeRejected?: number;
-  otherRejected?: number;
   monthlyAdminRejected?: number;
   monthlyHeadOfficeRejected?: number;
-  monthlyOtherRejected?: number;
 }
 
 export interface DailyBranchWorkflowCount {
