@@ -541,8 +541,7 @@ export default function Overview() {
     enabled: !!dashboardSelection && (
       hasFullVisibility ||
       user?.role === 'SCM' ||
-      dashboardSelection.kind === 'branchEntries' ||
-      dashboardSelection.kind === 'branchActivity'
+      dashboardSelection.kind === 'branchEntries'
     )
   });
   const dashboardRows = dashboardRowsQuery.data?.rows ?? [];
@@ -703,7 +702,6 @@ export default function Overview() {
     try {
       const exportData = await callApi<DashboardExportData>('dashboard.exportData', {
         ...(hasFullVisibility && branchFilters.length ? { branches: branchFilters } : {}),
-        ...(workflowFilters.length ? { workflows: workflowFilters } : {}),
         ...(dateFrom ? { dateFrom } : {}),
         ...(dateTo ? { dateTo } : {})
       });
@@ -1410,39 +1408,41 @@ export default function Overview() {
               );
               })}
 
-            <div className="bg-white rounded-lg border border-ink-100 shadow-panel p-5 flex flex-col">
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <h3 className="text-sm font-medium shrink-0">Today&rsquo;s Branch Activity</h3>
-                <span className="text-xs text-ink-700/50">Click a bar to view logs</span>
+            {hasFullVisibility && (
+              <div className="bg-white rounded-lg border border-ink-100 shadow-panel p-5 flex flex-col">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-medium shrink-0">Today&rsquo;s Branch Activity</h3>
+                  <span className="text-xs text-ink-700/50">Click a bar to view logs</span>
+                </div>
+                <div className="flex-1 min-h-[220px]">
+                  {data.charts.dailyBranchCount.length ? (
+                    <ResponsiveContainer width="100%" height={260}>
+                      <BarChart data={data.charts.dailyBranchCount} margin={{ bottom: 8 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#eee" />
+                        <XAxis dataKey="branch" tick={{ fontSize: 10 }} interval={0} angle={-30} textAnchor="end" height={60} />
+                        <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
+                        <Tooltip formatter={(value: number) => [value, 'Activities']} />
+                        <Bar
+                          dataKey="count"
+                          name="Activities"
+                          radius={[4, 4, 0, 0]}
+                          cursor="pointer"
+                          onClick={(entry: { branch?: string }) => entry?.branch && openBranchActivity(entry.branch)}
+                        >
+                          {data.charts.dailyBranchCount.map((entry, index) => (
+                            <Cell key={entry.branch} fill={shadeForRank(index)} />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  ) : (
+                    <div className="flex h-[260px] items-center justify-center text-sm text-ink-700/50">
+                      No branch activity today
+                    </div>
+                  )}
+                </div>
               </div>
-              <div className="flex-1 min-h-[220px]">
-                {data.charts.dailyBranchCount.length ? (
-                  <ResponsiveContainer width="100%" height={260}>
-                    <BarChart data={data.charts.dailyBranchCount} margin={{ bottom: 8 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#eee" />
-                      <XAxis dataKey="branch" tick={{ fontSize: 10 }} interval={0} angle={-30} textAnchor="end" height={60} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
-                      <Tooltip formatter={(value: number) => [value, 'Activities']} />
-                      <Bar
-                        dataKey="count"
-                        name="Activities"
-                        radius={[4, 4, 0, 0]}
-                        cursor="pointer"
-                        onClick={(entry: { branch?: string }) => entry?.branch && openBranchActivity(entry.branch)}
-                      >
-                        {data.charts.dailyBranchCount.map((entry, index) => (
-                          <Cell key={entry.branch} fill={shadeForRank(index)} />
-                        ))}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <div className="flex h-[260px] items-center justify-center text-sm text-ink-700/50">
-                    No branch activity today
-                  </div>
-                )}
-              </div>
-            </div>
+            )}
 
             <div className="bg-white rounded-lg border border-ink-100 shadow-panel p-5 flex flex-col">
               <h3 className="text-sm font-medium mb-3 shrink-0">Monthly chart</h3>

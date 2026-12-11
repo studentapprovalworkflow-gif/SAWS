@@ -344,23 +344,24 @@ def get_dashboard_data_(user, params=None):
         today_local = datetime.now(local_timezone).date()
         daily_branch_counts = defaultdict(int)
         tracked_actions = {'CREATE', 'UPDATE', 'STAGE_TRANSITION'}
-        for log in read_sheet_as_objects_(config.SHEET_AUDITLOGS):
-            action = str(log.get('Action') or '').strip().upper()
-            branch = str(log.get('Branch') or '').strip()
-            if action not in tracked_actions or not branch:
-                continue
-            branch_key = ' '.join(branch.replace('_', ' ').replace('-', ' ').upper().split())
-            if branch_key in {'HEAD OFFICE', 'UNKNOWN'}:
-                continue
-            if not _is_selected_branch_(
-                {'Branch': branch}, requested_branch_keys, require_branch=not is_global
-            ):
-                continue
+        if is_global:
+            for log in read_sheet_as_objects_(config.SHEET_AUDITLOGS):
+                action = str(log.get('Action') or '').strip().upper()
+                branch = str(log.get('Branch') or '').strip()
+                if action not in tracked_actions or not branch:
+                    continue
+                branch_key = ' '.join(branch.replace('_', ' ').replace('-', ' ').upper().split())
+                if branch_key in {'HEAD OFFICE', 'UNKNOWN'}:
+                    continue
+                if not _is_selected_branch_(
+                    {'Branch': branch}, requested_branch_keys
+                ):
+                    continue
 
-            activity_time = _parse_audit_dt(log.get('Timestamp'), local_timezone)
-            if not activity_time or activity_time.date() != today_local:
-                continue
-            daily_branch_counts[branch] += 1
+                activity_time = _parse_audit_dt(log.get('Timestamp'), local_timezone)
+                if not activity_time or activity_time.date() != today_local:
+                    continue
+                daily_branch_counts[branch] += 1
 
         branch_workflow_counts = defaultdict(
             lambda: defaultdict(lambda: {
@@ -502,6 +503,7 @@ def get_dashboard_rows_(user, params=None):
         raise ApiError('BAD_REQUEST')
 
     if metric == 'branchActivity':
+        require_role_(user, config.GLOBAL_VISIBILITY_ROLES)
         if len(requested_branches) != 1:
             raise ApiError('BAD_REQUEST')
         local_timezone = ZoneInfo(config.BACKUP_TIMEZONE)
@@ -633,10 +635,15 @@ def get_dashboard_export_data_(user, params=None):
         'Inactive From', 'Inactive To', 'Discontinue Converted Date', 'Transfer To Branch',
         'Last Rejected By', 'Last Rejected Stage', 'Last Rejected Date', 'Rejected Roles',
     ]
-    if user['role'] in (config.ROLE_ADMIN, config.ROLE_HEAD_OFFICE):
-        columns.extend([
-            'Reason (SCM)', 'Reason (HOF)', 'Reason (Manager)', 'Reason', 'Last Rejection Reason',
-        ])
+    reason_columns = (
+        'Reason (SCM)', 'Reason (HOF)', 'Reason (Manager)', 'Reason',
+        'Last Rejection Reason',
+    )
+    can_view_reasons = user['role'] in (config.ROLE_ADMIN, config.ROLE_HEAD_OFFICE)
+    if can_view_reasons:
+        columns.extend(reason_columns)
+    else:
+        columns = [column for column in columns if column not in reason_columns]
 
     sources = {
         'Discontinue': (config.SHEET_RESPONSE, config.SHEET_COMPLETED),
@@ -677,6 +684,9 @@ def get_dashboard_export_data_(user, params=None):
                     for field in columns
                     if field not in ('Workflow', 'Record Set', 'Status')
                 }
+                if not can_view_reasons:
+                    for field in reason_columns:
+                        row.pop(field, None)
                 row['Workflow'] = workflow
                 row['Record Set'] = record_set
                 status = record.get('Status')

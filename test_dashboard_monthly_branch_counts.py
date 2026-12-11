@@ -96,10 +96,7 @@ class DashboardMonthlyBranchCountTests(unittest.TestCase):
         result = self._get_dashboard({'role': config.ROLE_SCM, 'branch': 'ALPHA'})
 
         self.assertEqual(result['charts']['monthlyBranchCount'], [{'branch': 'ALPHA', 'count': 4}])
-        self.assertEqual(
-            [(entry['branch'], entry['count']) for entry in result['charts']['dailyBranchCount']],
-            [('ALPHA', 2)],
-        )
+        self.assertEqual(result['charts']['dailyBranchCount'], [])
 
     def test_global_branch_filter_and_workflow_filter_are_applied(self):
         result = self._get_dashboard(
@@ -132,7 +129,7 @@ class DashboardMonthlyBranchCountTests(unittest.TestCase):
             [('ALPHA', 2), ('BETA', 1)],
         )
 
-    def test_branch_activity_rows_match_chart_count_and_stay_branch_scoped(self):
+    def test_global_role_can_view_branch_activity_rows(self):
         with (
             patch.object(dashboard, 'datetime', FixedDateTime),
             patch.object(
@@ -142,8 +139,8 @@ class DashboardMonthlyBranchCountTests(unittest.TestCase):
             ),
         ):
             result = dashboard.get_dashboard_rows_(
-                {'role': config.ROLE_SCM, 'branch': 'ALPHA'},
-                {'metric': 'branchActivity', 'branch': 'BETA'},
+                {'role': config.ROLE_ADMIN, 'branch': ''},
+                {'metric': 'branchActivity', 'branch': 'ALPHA'},
             )
 
         self.assertEqual(result['total'], 2)
@@ -153,6 +150,14 @@ class DashboardMonthlyBranchCountTests(unittest.TestCase):
             ['Updated reason for A-1', 'Submitted student A-1'],
         )
         self.assertTrue(all(row['branch'] == 'ALPHA' for row in result['rows']))
+
+    def test_branch_activity_rows_are_restricted_to_admin_and_head_office(self):
+        for role in (config.ROLE_SCM, config.ROLE_HOF, config.ROLE_MANAGER):
+            with self.subTest(role=role), self.assertRaises(ApiError):
+                dashboard.get_dashboard_rows_(
+                    {'role': role, 'branch': 'ALPHA'},
+                    {'metric': 'branchActivity', 'branch': 'ALPHA'},
+                )
 
     def test_monthly_branch_popup_returns_filtered_records(self):
         with (

@@ -38,7 +38,7 @@ class DashboardExportTests(unittest.TestCase):
                     'MID': 'I-1',
                     'Student Name': 'Inactive Student',
                     'Status': config.STATUS_INACTIVE_PENDING_HEAD_OFFICE,
-                    'Reason': 'Inactive reason',
+                    'Reason': 'Private inactive reason',
                 },
             ],
             config.SHEET_INACTIVE_COMPLETED: [
@@ -51,8 +51,23 @@ class DashboardExportTests(unittest.TestCase):
                     'Approval Date': '2026-10-12',
                 },
             ],
-            config.SHEET_TRANSFER_RESPONSE: [],
-            config.SHEET_TRANSFER_COMPLETED: [],
+            config.SHEET_TRANSFER_RESPONSE: [
+                {
+                    'Branch': 'ALPHA',
+                    'MID': 'T-1',
+                    'Student Name': 'Transfer Pending',
+                    'Status': config.STATUS_TRANSFER_PENDING_SCM,
+                    'Reason': 'Private transfer reason',
+                },
+            ],
+            config.SHEET_TRANSFER_COMPLETED: [
+                {
+                    'Branch': 'ALPHA',
+                    'MID': 'T-2',
+                    'Student Name': 'Transferred Student',
+                    'Status': config.STATUS_TRANSFER_APPROVED,
+                },
+            ],
         }
 
     def _export(self, user, params=None):
@@ -66,9 +81,19 @@ class DashboardExportTests(unittest.TestCase):
     def test_scm_export_is_branch_scoped_and_contains_no_reason_fields_or_values(self):
         result = self._export({'role': config.ROLE_SCM, 'branch': 'ALPHA'})
 
-        self.assertEqual([row['MID'] for row in result['rows']], ['D-1', 'I-1'])
+        self.assertEqual(
+            [row['MID'] for row in result['rows']],
+            ['D-1', 'I-1', 'T-1', 'T-2'],
+        )
+        self.assertEqual(
+            [(row['Workflow'], row['Status']) for row in result['rows'][-2:]],
+            [
+                ('Transfer', 'Transfer - Pending SCM'),
+                ('Transfer', 'Transferred'),
+            ],
+        )
         self.assertFalse(any('reason' in column.lower() for column in result['columns']))
-        self.assertNotIn('Private SCM reason', str(result['rows']))
+        self.assertNotIn('reason', str(result['rows']).lower())
         discontinue_row = result['rows'][0]
         self.assertEqual(discontinue_row['Total Billed'], 1000)
         self.assertEqual(discontinue_row['Total Paid'], 700)
