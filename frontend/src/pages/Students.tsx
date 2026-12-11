@@ -50,7 +50,7 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { BranchFilter, BatchFilter, MultiSelectFilter, DEFAULT_PAGE_SIZE } from '@/components/ListControls';
 import { rejectionHistoryForRecord } from '@/lib/rejectionHistory';
-import type { StudentEntry, StudentStatus } from '@/types';
+import type { CorrectableRole, StudentEntry, StudentStatus } from '@/types';
 import { STATUS_LABELS } from '@/types';
 
 // Matches the real 7 backend statuses (see Config.gs STATUS_LABELS / STATUS_LABELS
@@ -1216,6 +1216,38 @@ function ReasonBox({
   );
 }
 
+function rejectionHistoryReasonBoxes(row: StudentEntry): React.ReactNode[] {
+  return rejectionHistoryForRecord(row).flatMap((rejection, index) => {
+    const label = `${index === 0 ? 'Last rejection' : `Previous rejection ${index}`} — ${rejection.rejectedBy || 'Unknown'} (${rejection.rejectedRole || '—'})`;
+    const roleReasons = Object.entries(rejection.reasonsByRole ?? {});
+    if (roleReasons.length) {
+      return roleReasons.map(([role, reason]) => (
+        <ReasonBox
+          key={`${rejection.rejectedAt}-${index}-${role}`}
+          label={`${label} — ${role}`}
+          value={reason}
+          defaultOpen
+          updatedAt={rejection.rejectedAt}
+          updatedAtLabel="Rejected on"
+          forRoles={[role]}
+        />
+      ));
+    }
+
+    return [
+      <ReasonBox
+        key={`${rejection.rejectedAt}-${index}`}
+        label={label}
+        value={rejection.reason}
+        defaultOpen
+        updatedAt={rejection.rejectedAt}
+        updatedAtLabel="Rejected on"
+        forRoles={rejection.forRoles}
+      />
+    ];
+  });
+}
+
 /**
  * One row per role in the full-view reasons section: role label fixed
  * on the left, its reason in a scrollable box on the right. Rows stack
@@ -1364,17 +1396,7 @@ function StudentDetailsModal({
           ) : (
             <p className="text-sm text-ink-700/50 italic">You've submitted your reason. It's no longer shown here — only Admin and Head Office can view it from this point.</p>
           )}
-          {rejectionHistoryForRecord(row).map((rejection, index) => (
-            <ReasonBox
-              key={`${rejection.rejectedAt}-${index}`}
-              label={`${index === 0 ? 'Last rejection' : `Previous rejection ${index}`} — ${rejection.rejectedBy || 'Unknown'} (${rejection.rejectedRole || '—'})`}
-              value={rejection.reason}
-              defaultOpen
-              updatedAt={rejection.rejectedAt}
-              updatedAtLabel="Rejected on"
-              forRoles={rejection.forRoles}
-            />
-          ))}
+          {rejectionHistoryReasonBoxes(row)}
         </div>
 
         {wasRejected && !hasFullView && (scmCanAct || hofCanAct || managerCanAct) && (
@@ -1535,17 +1557,7 @@ function StudentExpandedDetails({
           ) : (
             <p className="text-sm text-ink-700/50 italic">You've submitted your reason. It's no longer shown here — only Admin and Head Office can view it from this point.</p>
           )}
-          {rejectionHistoryForRecord(row).map((rejection, index) => (
-            <ReasonBox
-              key={`${rejection.rejectedAt}-${index}`}
-              label={`${index === 0 ? 'Last rejection' : `Previous rejection ${index}`} — ${rejection.rejectedBy || 'Unknown'} (${rejection.rejectedRole || '—'})`}
-              value={rejection.reason}
-              defaultOpen
-              updatedAt={rejection.rejectedAt}
-              updatedAtLabel="Rejected on"
-              forRoles={rejection.forRoles}
-            />
-          ))}
+          {rejectionHistoryReasonBoxes(row)}
         </div>
 
         {wasRejected && !hasFullView && (scmCanAct || hofCanAct || managerCanAct) && (
@@ -2080,20 +2092,30 @@ function RejectModal({
   onSaved: () => void;
 }) {
   const [rejectionReason, setRejectionReason] = useState('');
-  const [rejectedRoles, setRejectedRoles] = useState<Array<'SCM' | 'HOF' | 'Manager'>>([]);
+  const [rejectionReasons, setRejectionReasons] = useState<Partial<Record<CorrectableRole, string>>>({});
+  const [rejectedRoles, setRejectedRoles] = useState<CorrectableRole[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const selectedRejectionReasons = rejectedRoles.reduce<Partial<Record<CorrectableRole, string>>>(
+    (reasons, role) => {
+      const reason = rejectionReasons[role]?.trim();
+      if (reason) reasons[role] = reason;
+      return reasons;
+    },
+    {},
+  );
 
   const mutation = useMutation({
     mutationFn: () =>
       actingRole === 'Head Office'
-        ? headOfficeReject(row.MID, rejectionReason, rejectedRoles)
+        ? headOfficeReject(row.MID, selectedRejectionReasons, rejectedRoles)
         : rejectStudentEntry(row.MID, rejectionReason),
     onSuccess: onSaved,
     onError: (err) => setError(describeApiError(err, 'Could not reject this entry. Please try again.'))
   });
 
-  function toggleRole(role: 'SCM' | 'HOF' | 'Manager') {
+  function toggleRole(role: CorrectableRole) {
     setRejectedRoles((cur) => (cur.includes(role) ? cur.filter((r) => r !== role) : [...cur, role]));
+    setError(null);
   }
 
   function handleSubmit(e: React.FormEvent) {
@@ -2101,6 +2123,14 @@ function RejectModal({
     setError(null);
     if (actingRole === 'Head Office' && rejectedRoles.length === 0) {
       setError('Select at least one role that needs to correct their reason.');
+      return;
+    }
+    if (actingRole === 'Head Office' && rejectedRoles.some((role) => !rejectionReasons[role]?.trim())) {
+      setError('Enter a rejection reason for each selected role.');
+      return;
+    }
+    if (actingRole === 'Admin' && !rejectionReason.trim()) {
+      setError('Enter a rejection reason.');
       return;
     }
     mutation.mutate();
@@ -2114,7 +2144,8 @@ function RejectModal({
           <>
             {row['Student Name']} &middot; {row.MID}. Pick exactly who provided the wrong reason — only
             they will be able to edit and resubmit; everyone else stays as-is. Once everyone you pick
-            below has resubmitted, this comes straight back to you.
+            below has resubmitted, this comes straight back to you. Enter a separate correction reason
+            for each selected role.
           </>
         ) : (
           <>
@@ -2144,15 +2175,38 @@ function RejectModal({
           </div>
         )}
 
-        <textarea
-          required
-          autoFocus
-          rows={5}
-          value={rejectionReason}
-          onChange={(e) => setRejectionReason(e.target.value)}
-          placeholder="Why is this entry being rejected?"
-          className="w-full rounded-md border border-ink-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ink-900 resize-y min-h-[120px]"
-        />
+        {actingRole === 'Head Office' ? (
+          <div className="space-y-3">
+            {CORRECTABLE_ROLES.filter((role) => rejectedRoles.includes(role.value)).map((role, index) => (
+              <label key={role.value} className="block space-y-1.5">
+                <span className="text-xs uppercase tracking-wide text-ink-700/60">
+                  Rejection reason for {role.label}
+                </span>
+                <textarea
+                  autoFocus={index === 0}
+                  rows={4}
+                  value={rejectionReasons[role.value] ?? ''}
+                  onChange={(e) => {
+                    setRejectionReasons((current) => ({ ...current, [role.value]: e.target.value }));
+                    setError(null);
+                  }}
+                  placeholder={`Explain what ${role.label} needs to correct...`}
+                  className="w-full rounded-md border border-ink-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ink-900 resize-y min-h-[100px]"
+                />
+              </label>
+            ))}
+          </div>
+        ) : (
+          <textarea
+            required
+            autoFocus
+            rows={5}
+            value={rejectionReason}
+            onChange={(e) => setRejectionReason(e.target.value)}
+            placeholder="Why is this entry being rejected?"
+            className="w-full rounded-md border border-ink-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ink-900 resize-y min-h-[120px]"
+          />
+        )}
 
         {error && <div className="rounded-md bg-reject-light text-reject text-sm px-3 py-2">{error}</div>}
 

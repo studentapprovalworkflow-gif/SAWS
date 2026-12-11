@@ -207,7 +207,7 @@ def route_action_(action, user, payload):
     if action == 'students.headOfficeApprove':
         return head_office_approve_(user, payload.get('mid'), payload.get('browser'))
     if action == 'students.headOfficeReject':
-        return head_office_reject_(user, payload.get('mid'), payload.get('rejectionReason'),
+        return head_office_reject_(user, payload.get('mid'), payload.get('rejectionReasons'),
                                     payload.get('rejectedRoles'), payload.get('browser'))
     if action == 'students.approve':
         return approve_student_entry_(user, payload.get('mid'), payload.get('browser'))

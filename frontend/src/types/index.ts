@@ -37,6 +37,7 @@ export interface RejectionHistoryEntry {
   rejectedRole: string;
   forRoles?: string[];
   reason: string;
+  reasonsByRole?: Partial<Record<CorrectableRole, string>>;
 }
 
 export interface StudentEntry {

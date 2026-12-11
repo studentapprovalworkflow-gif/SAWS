@@ -57,7 +57,7 @@ def get_rejection_history_(row, default_for_roles=None):
 
 def record_rejection_(
     row, rejected_by, rejected_role, reason, rejected_at,
-    for_roles=None, default_for_roles=None,
+    for_roles=None, default_for_roles=None, reasons_by_role=None,
 ):
     history = get_rejection_history_(row, default_for_roles)
     event = {
@@ -68,5 +68,7 @@ def record_rejection_(
     }
     if for_roles:
         event['forRoles'] = list(for_roles)
+    if reasons_by_role:
+        event['reasonsByRole'] = dict(reasons_by_role)
     history.append(event)
     return history

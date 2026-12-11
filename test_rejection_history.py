@@ -7,6 +7,7 @@ import filters
 import inactive
 import students
 import transfer
+from auth import ApiError
 from rejection_history import get_rejection_history_, record_rejection_
 
 
@@ -51,7 +52,12 @@ class RejectionHistoryTests(unittest.TestCase):
             (
                 students, 'head_office_reject_', 'find_response_row_by_mid_',
                 config.STATUS_PENDING_HEAD_OFFICE, config.ROLE_HEAD_OFFICE,
-                ('MID-1', 'Second rejection', ['SCM', 'HOF', 'Manager'], ''),
+                (
+                    'MID-1',
+                    {'SCM': 'SCM reason', 'HOF': 'HOF reason', 'Manager': 'Manager reason'},
+                    ['SCM', 'HOF', 'Manager'],
+                    '',
+                ),
                 ['SCM', 'HOF', 'Manager'],
             ),
             (
@@ -109,12 +115,42 @@ class RejectionHistoryTests(unittest.TestCase):
                     getattr(module, handler_name)(user, *args)
 
                 history = update.call_args[0][2][config.REJECTION_HISTORY_COLUMN]
-                self.assertEqual([event['reason'] for event in history], [
-                    'First rejection', 'Second rejection',
-                ])
+                self.assertEqual(history[0]['reason'], 'First rejection')
                 self.assertEqual(history[-1]['rejectedBy'], 'Current Reviewer')
                 self.assertEqual(history[-1]['rejectedRole'], role)
                 self.assertEqual(history[-1].get('forRoles'), for_roles)
+                if handler_name == 'head_office_reject_':
+                    self.assertEqual(
+                        history[-1]['reasonsByRole'],
+                        {'SCM': 'SCM reason', 'HOF': 'HOF reason', 'Manager': 'Manager reason'},
+                    )
+                else:
+                    self.assertEqual(history[-1]['reason'], 'Second rejection')
+
+    def test_head_office_rejection_requires_a_reason_for_each_selected_role(self):
+        row = dict(self.legacy_row)
+        row.update({
+            '__row': 1,
+            'MID': 'MID-1',
+            'Branch': 'ALPHA',
+            'Status': config.STATUS_PENDING_HEAD_OFFICE,
+        })
+        user = {
+            'role': config.ROLE_HEAD_OFFICE,
+            'branch': 'HEAD OFFICE',
+            'email': 'office@example.test',
+            'name': 'Head Office User',
+        }
+
+        with (
+            patch.object(students, 'find_response_row_by_mid_', return_value=row),
+            patch.object(students, 'update_row_fields_') as update,
+        ):
+            with self.assertRaises(ApiError):
+                students.head_office_reject_(
+                    user, 'MID-1', {'SCM': 'Correct SCM reason'}, ['SCM', 'HOF'], ''
+                )
+        update.assert_not_called()
 
     def test_rejection_history_is_visible_to_every_discontinue_role(self):
         row = dict(self.legacy_row)
@@ -146,6 +182,46 @@ class RejectionHistoryTests(unittest.TestCase):
                     result[config.REJECTION_HISTORY_COLUMN][0].get('forRoles'),
                     [config.ROLE_SCM],
                 )
+
+    def test_role_specific_rejection_reasons_are_only_visible_to_selected_roles(self):
+        row = dict(self.legacy_row)
+        row.update({
+            'Sl No': 1,
+            'Branch': 'ALPHA',
+            'MID': 'MID-1',
+            'Student Name': 'Student One',
+            'Status': config.STATUS_PENDING_CORRECTION,
+            'Rejected Roles': 'SCM,HOF',
+            'Rejection History': [{
+                'rejectedAt': '2026-02-03T04:05:06+00:00',
+                'rejectedBy': 'Office User',
+                'rejectedRole': 'Head Office',
+                'forRoles': ['SCM', 'HOF'],
+                'reason': 'Role-specific feedback was provided.',
+                'reasonsByRole': {
+                    'SCM': 'Correct the SCM reason.',
+                    'HOF': 'Clarify the HOF reason.',
+                },
+            }],
+        })
+
+        results = {
+            role: filters.filter_student_row_for_role_(
+                row, {'role': role, 'branch': 'ALPHA'}
+            )[config.REJECTION_HISTORY_COLUMN]
+            for role in config.VALID_ROLES
+        }
+
+        self.assertEqual(results[config.ROLE_SCM][0]['reason'], 'Correct the SCM reason.')
+        self.assertNotIn('reasonsByRole', results[config.ROLE_SCM][0])
+        self.assertEqual(results[config.ROLE_HOF][0]['reason'], 'Clarify the HOF reason.')
+        self.assertNotIn('reasonsByRole', results[config.ROLE_HOF][0])
+        self.assertEqual(results[config.ROLE_MANAGER], [])
+        for role in (config.ROLE_ADMIN, config.ROLE_HEAD_OFFICE):
+            self.assertEqual(
+                results[role][0]['reasonsByRole'],
+                row[config.REJECTION_HISTORY_COLUMN][0]['reasonsByRole'],
+            )
 
     def test_inactive_and_transfer_serializers_include_legacy_history(self):
         user = {'role': config.ROLE_SCM, 'branch': 'ALPHA'}

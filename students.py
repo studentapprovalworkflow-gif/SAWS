@@ -409,7 +409,7 @@ def head_office_approve_(user, mid, browser):
     invalidate_cache_(['dashboard_' + row['Branch'], 'dashboard_ALL'])
 
 
-def head_office_reject_(user, mid, rejection_reason, rejected_roles, browser):
+def head_office_reject_(user, mid, rejection_reasons, rejected_roles, browser):
     """
     Head Office rejects and names exactly which role(s) (any non-empty
     subset of SCM / HOF / Manager) provided the wrong reason. Only
@@ -423,30 +423,46 @@ def head_office_reject_(user, mid, rejection_reason, rejected_roles, browser):
     if row.get('Status') != config.STATUS_PENDING_HEAD_OFFICE:
         raise ApiError('AUTH_FORBIDDEN')
 
-    roles = [r for r in (rejected_roles or []) if r in config.CORRECTABLE_ROLES]
+    if not isinstance(rejected_roles, list):
+        raise ApiError('BAD_REQUEST')
+    if any(role not in config.CORRECTABLE_ROLES for role in rejected_roles):
+        raise ApiError('BAD_REQUEST')
+    roles = list(dict.fromkeys(rejected_roles))
     if not roles:
         raise ApiError('BAD_REQUEST')  # Head Office must name at least one role
+    if not isinstance(rejection_reasons, dict):
+        raise ApiError('BAD_REQUEST')
+
+    role_reasons = {}
+    for role in roles:
+        reason = rejection_reasons.get(role)
+        if not isinstance(reason, str) or not reason.strip():
+            raise ApiError('BAD_REQUEST')
+        role_reasons[role] = reason.strip()
 
     now = now_iso_()
+    rejection_summary = 'Head Office provided role-specific rejection feedback.'
+    rejection_history = record_rejection_(
+        row, user['name'], config.ROLE_HEAD_OFFICE, rejection_summary, now,
+        for_roles=roles, reasons_by_role=role_reasons,
+    )
     update_row_fields_(config.SHEET_RESPONSE, row['__row'], {
         'Status': config.STATUS_PENDING_CORRECTION,
         'Head Office Decision': 'REJECTED',
         'Head Office Name': user['name'],
         'Head Office Date': now,
         'Rejected Roles': ','.join(roles),
-        'Last Rejection Reason': rejection_reason,
+        'Last Rejection Reason': rejection_summary,
         'Last Rejected By': user['name'],
         'Last Rejected Stage': 'Head Office',
         'Last Rejected Date': now,
-        config.REJECTION_HISTORY_COLUMN: record_rejection_(
-            row, user['name'], config.ROLE_HEAD_OFFICE, rejection_reason, now,
-            for_roles=roles,
-        ),
+        config.REJECTION_HISTORY_COLUMN: rejection_history,
     })
 
     log_audit_(
         user['email'], 'REJECT',
-        f"Head Office rejected student {mid} (flagged: {', '.join(roles)}): {rejection_reason}",
+        f"Head Office rejected student {mid} "
+        + '; '.join(f'{role}: {role_reasons[role]}' for role in roles),
         row['Branch'], browser
     )
     log_stage_transition_(user, mid, row['Branch'], config.STATUS_LABELS[config.STATUS_PENDING_HEAD_OFFICE],

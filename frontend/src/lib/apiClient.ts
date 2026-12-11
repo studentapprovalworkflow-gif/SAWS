@@ -3,6 +3,7 @@ import { compareBranchNames } from '@/lib/branchOrder';
 import type {
   ApiEnvelope,
   AuthUser,
+  CorrectableRole,
   ManagedUser,
   CreateUserPayload,
   UpdateUserPayload,
@@ -401,8 +402,12 @@ export async function headOfficeApprove(mid: string) {
  * subset of 'SCM' | 'HOF' | 'Manager') gave the wrong reason. Only
  * those role(s) become editable again; everyone else stays locked.
  */
-export async function headOfficeReject(mid: string, rejectionReason: string, rejectedRoles: string[]) {
-  return callApi<{ success: true }>('students.headOfficeReject', { mid, rejectionReason, rejectedRoles });
+export async function headOfficeReject(
+  mid: string,
+  rejectionReasons: Partial<Record<CorrectableRole, string>>,
+  rejectedRoles: CorrectableRole[]
+) {
+  return callApi<{ success: true }>('students.headOfficeReject', { mid, rejectionReasons, rejectedRoles });
 }
 
 /** Admin approves an entry once Head Office has already approved it. */

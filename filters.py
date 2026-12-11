@@ -209,8 +209,28 @@ def filter_student_row_for_role_(row, user):
     adds the computed 'Current Stage' / 'canEdit' fields every role
     is allowed to see.
     """
+    role = user['role']
     out = {col: row.get(col) for col in config.STUDENT_COLUMNS}
-    out[config.REJECTION_HISTORY_COLUMN] = get_rejection_history_(row)
+    rejection_history = get_rejection_history_(row)
+    if role not in (config.ROLE_ADMIN, config.ROLE_HEAD_OFFICE):
+        visible_history = []
+        for event in rejection_history:
+            reasons_by_role = event.get('reasonsByRole')
+            if not isinstance(reasons_by_role, dict):
+                visible_history.append(event)
+                continue
+            role_reason = reasons_by_role.get(role)
+            if not isinstance(role_reason, str) or not role_reason.strip():
+                continue
+            visible_event = {
+                key: value for key, value in event.items()
+                if key != 'reasonsByRole'
+            }
+            visible_event['reason'] = role_reason
+            visible_event['forRoles'] = [role]
+            visible_history.append(visible_event)
+        rejection_history = visible_history
+    out[config.REJECTION_HISTORY_COLUMN] = rejection_history
     out['Current Stage'] = current_stage_label_(row)
     out['Rejected Roles List'] = get_rejected_roles_(row)
     out['SCM Screenshot Uploaded'] = bool(row.get(config.SCREENSHOT_FIELD_SCM))
@@ -221,8 +241,6 @@ def filter_student_row_for_role_(row, user):
     out['Days Since Present'] = days_since_last_present_(row)
     out['Days Since Last Present'] = out['Days Since Present']
     out['Presence Status'] = presence_status_(row)
-
-    role = user['role']
 
     if role in (config.ROLE_ADMIN, config.ROLE_HEAD_OFFICE):
         out['canEdit'] = True
