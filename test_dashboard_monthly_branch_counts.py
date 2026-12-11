@@ -242,6 +242,45 @@ class DashboardMonthlyBranchCountTests(unittest.TestCase):
             [('ALPHA', 2), ('BETA', 1)],
         )
 
+    def test_head_office_branch_workflow_active_includes_admin_and_head_office_stages(self):
+        self.sheets[config.SHEET_RESPONSE] = [
+            {'Branch': 'ALPHA', 'Status': config.STATUS_PENDING_ADMIN, 'Entry Date': '2026-11-02'},
+            {'Branch': 'ALPHA', 'Status': config.STATUS_PENDING_HEAD_OFFICE, 'Entry Date': '2026-11-03'},
+            {'Branch': 'ALPHA', 'Status': config.STATUS_PENDING_SCM,
+             'Admin Approval': 'REJECTED', 'Entry Date': '2026-11-04'},
+            {'Branch': 'ALPHA', 'Status': config.STATUS_PENDING_SCM,
+             'Head Office Decision': 'REJECTED', 'Entry Date': '2026-11-05'},
+        ]
+        self.sheets[config.SHEET_COMPLETED] = []
+
+        head_office_result = self._get_dashboard(
+            {'role': config.ROLE_HEAD_OFFICE, 'branch': ''}
+        )
+        admin_result = self._get_dashboard({'role': config.ROLE_ADMIN, 'branch': ''})
+        head_office_counts = next(
+            item['workflows']['Discontinue']
+            for item in head_office_result['charts']['branchWorkflowCount']
+            if item['branch'] == 'ALPHA'
+        )
+        admin_counts = next(
+            item['workflows']['Discontinue']
+            for item in admin_result['charts']['branchWorkflowCount']
+            if item['branch'] == 'ALPHA'
+        )
+
+        self.assertEqual(head_office_counts['adminActive'], 1)
+        self.assertEqual(head_office_counts['headOfficeActive'], 1)
+        self.assertEqual(head_office_counts['monthlyAdminActive'], 1)
+        self.assertEqual(head_office_counts['monthlyHeadOfficeActive'], 1)
+        self.assertEqual(head_office_counts['rejected'], 2)
+        self.assertEqual(head_office_counts['monthlyRejected'], 2)
+        self.assertEqual(head_office_counts['adminRejected'], 1)
+        self.assertEqual(head_office_counts['headOfficeRejected'], 1)
+        self.assertEqual(head_office_counts['monthlyAdminRejected'], 1)
+        self.assertEqual(head_office_counts['monthlyHeadOfficeRejected'], 1)
+        self.assertEqual(admin_counts['active'], 1)
+        self.assertEqual(admin_counts['monthlyActive'], 1)
+
     def test_active_counts_follow_role_and_rejected_records_return_at_head_office(self):
         self.sheets[config.SHEET_RESPONSE] = [
             {'Branch': 'ALPHA', 'Status': config.STATUS_PENDING_ADMIN},
@@ -281,6 +320,7 @@ class DashboardMonthlyBranchCountTests(unittest.TestCase):
         self.assertEqual(branch_counts['ALPHA']['rejected'], 1)
         self.assertEqual(branch_counts['BETA']['active'], 1)
         self.assertEqual(branch_counts['BETA']['rejected'], 1)
+        self.assertEqual(branch_counts['BETA']['headOfficeRejected'], 1)
 
     def test_rejected_dashboard_metric_is_restricted_to_global_roles(self):
         with self.assertRaises(ApiError):

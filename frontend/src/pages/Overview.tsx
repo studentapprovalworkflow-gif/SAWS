@@ -315,8 +315,14 @@ export default function Overview() {
   const [conversionMid, setConversionMid] = useState('');
   const tableWorkflows = (['Discontinue', 'Inactive', 'Transfer'] as const)
     .filter((workflow) => !workflowFilters.length || workflowFilters.includes(workflow));
+  const isHeadOfficeUser = hasFullVisibility && user?.role === 'Head Office';
+  const tableCountColumns = isHeadOfficeUser
+    ? ['Admin + HO Active', 'Approved', 'Admin + HO Rejected', 'Total']
+    : ['Active', 'Approved', 'Rejected', 'Total'];
   const [tableCountMode, setTableCountMode] = useState<'monthly' | 'total'>('monthly');
-  const [branchWorkflowView, setBranchWorkflowView] = useState<'table' | 'chart'>('table');
+  const [branchWorkflowView, setBranchWorkflowView] = useState<'table' | 'chart'>(
+    user?.role === 'Head Office' ? 'chart' : 'table'
+  );
   const [conversionFields, setConversionFields] = useState<InactiveConversionFields>(EMPTY_CONVERSION_FIELDS);
   const [conversionScreenshots, setConversionScreenshots] = useState<File[]>([]);
   const [conversionScreenshotPreviews, setConversionScreenshotPreviews] = useState<string[]>([]);
@@ -607,23 +613,58 @@ export default function Overview() {
     const totals = tableWorkflows.reduce(
       (result, workflow) => {
         const counts = entry.workflows[workflow];
-        result.active += tableCountMode === 'monthly'
-          ? counts?.monthlyActive ?? 0
-          : counts?.active ?? 0;
+        if (hasFullVisibility && user?.role === 'Head Office') {
+          result.adminActive += tableCountMode === 'monthly'
+            ? counts?.monthlyAdminActive ?? 0
+            : counts?.adminActive ?? 0;
+          result.headOfficeActive += tableCountMode === 'monthly'
+            ? counts?.monthlyHeadOfficeActive ?? 0
+            : counts?.headOfficeActive ?? 0;
+        } else {
+          result.active += tableCountMode === 'monthly'
+            ? counts?.monthlyActive ?? 0
+            : counts?.active ?? 0;
+        }
         result.approved += tableCountMode === 'monthly'
           ? counts?.monthlyApproved ?? 0
           : counts?.approved ?? 0;
         result.rejected += tableCountMode === 'monthly'
           ? counts?.monthlyRejected ?? 0
           : counts?.rejected ?? 0;
+        if (hasFullVisibility && user?.role === 'Head Office') {
+          result.adminRejected += tableCountMode === 'monthly'
+            ? counts?.monthlyAdminRejected ?? 0
+            : counts?.adminRejected ?? 0;
+          result.headOfficeRejected += tableCountMode === 'monthly'
+            ? counts?.monthlyHeadOfficeRejected ?? 0
+            : counts?.headOfficeRejected ?? 0;
+          result.otherRejected += tableCountMode === 'monthly'
+            ? counts?.monthlyOtherRejected ?? 0
+            : counts?.otherRejected ?? 0;
+        }
         return result;
       },
-      { active: 0, approved: 0, rejected: 0 },
+      {
+        active: 0,
+        adminActive: 0,
+        headOfficeActive: 0,
+        approved: 0,
+        rejected: 0,
+        adminRejected: 0,
+        headOfficeRejected: 0,
+        otherRejected: 0,
+      },
     );
+    const activeTotal = user?.role === 'Head Office'
+      ? totals.adminActive + totals.headOfficeActive
+      : totals.active;
+    const rejectedTotal = user?.role === 'Head Office'
+      ? totals.adminRejected + totals.headOfficeRejected + totals.otherRejected
+      : totals.rejected;
     return {
       branch: entry.branch,
       ...totals,
-      stackTotal: totals.active + totals.approved + totals.rejected,
+      stackTotal: activeTotal + totals.approved + rejectedTotal,
     };
   });
   const workflowLabel = workflowFilters.length ? workflowFilters.join(', ') : 'All workflows';
@@ -1165,14 +1206,14 @@ export default function Overview() {
                         Branch
                       </th>
                       {tableWorkflows.map((workflow) => (
-                        <th key={workflow} colSpan={4} className="h-8 border-b border-ink-100 bg-white px-2 py-0 text-center font-medium">
+                        <th key={workflow} colSpan={tableCountColumns.length} className="h-8 border-b border-ink-100 bg-white px-2 py-0 text-center font-medium">
                           {workflow}
                         </th>
                       ))}
                     </tr>
                     <tr className="bg-white text-ink-700/60">
                       {tableWorkflows.flatMap((workflow) => (
-                        ['Active', 'Approved', 'Rejected', 'Total'].map((label) => (
+                        tableCountColumns.map((label) => (
                           <th key={`${workflow}-${label}`} className="h-8 border-b border-ink-100 bg-white px-2 py-0 font-medium">
                             {label}
                           </th>
@@ -1190,8 +1231,12 @@ export default function Overview() {
                         {tableWorkflows.flatMap((workflow) => {
                             const counts = entry.workflows[workflow];
                             const active = tableCountMode === 'monthly'
-                              ? counts?.monthlyActive ?? 0
-                              : counts?.active ?? 0;
+                              ? isHeadOfficeUser
+                                ? (counts?.monthlyAdminActive ?? 0) + (counts?.monthlyHeadOfficeActive ?? 0)
+                                : counts?.monthlyActive ?? 0
+                              : isHeadOfficeUser
+                                ? (counts?.adminActive ?? 0) + (counts?.headOfficeActive ?? 0)
+                                : counts?.active ?? 0;
                             const approved = tableCountMode === 'monthly'
                               ? counts?.monthlyApproved ?? 0
                               : counts?.approved ?? 0;
@@ -1223,7 +1268,7 @@ export default function Overview() {
                     ))}
                     {data.charts.branchWorkflowCount.length === 0 && (
                       <tr>
-                        <td colSpan={2 + 4 * tableWorkflows.length} className="px-2 py-6 text-center text-ink-700/50">
+                        <td colSpan={2 + tableCountColumns.length * tableWorkflows.length} className="px-2 py-6 text-center text-ink-700/50">
                           No branch records found.
                         </td>
                       </tr>
@@ -1294,17 +1339,40 @@ export default function Overview() {
                             }}
                           />
                           <Legend />
-                          <Bar dataKey="active" name="Active" stackId="records" fill="#3478d4" />
+                          {user?.role === 'Head Office' ? (
+                            <>
+                              <Bar dataKey="adminActive" name="Admin Active" stackId="records" fill="#3478d4" />
+                              <Bar dataKey="headOfficeActive" name="Head Office Active" stackId="records" fill="#22a699" />
+                            </>
+                          ) : (
+                            <Bar dataKey="active" name="Active" stackId="records" fill="#3478d4" />
+                          )}
                           <Bar dataKey="approved" name="Approved" stackId="records" fill="#ed6b3b" />
-                          <Bar dataKey="rejected" name="Rejected" stackId="records" fill="#b7b7b7">
-                            <LabelList
-                              dataKey="stackTotal"
-                              position="top"
-                              fill="#374151"
-                              fontSize={10}
-                              formatter={(value: number) => value || ''}
-                            />
-                          </Bar>
+                          {user?.role === 'Head Office' ? (
+                            <>
+                              <Bar dataKey="adminRejected" name="Admin Rejected" stackId="records" fill="#dc2626" />
+                              <Bar dataKey="headOfficeRejected" name="Head Office Rejected" stackId="records" fill="#9333ea" />
+                              <Bar dataKey="otherRejected" name="Other Rejected" stackId="records" fill="#9ca3af">
+                                <LabelList
+                                  dataKey="stackTotal"
+                                  position="top"
+                                  fill="#374151"
+                                  fontSize={10}
+                                  formatter={(value: number) => value || ''}
+                                />
+                              </Bar>
+                            </>
+                          ) : (
+                            <Bar dataKey="rejected" name="Rejected" stackId="records" fill="#b7b7b7">
+                              <LabelList
+                                dataKey="stackTotal"
+                                position="top"
+                                fill="#374151"
+                                fontSize={10}
+                                formatter={(value: number) => value || ''}
+                              />
+                            </Bar>
+                          )}
                         </BarChart>
                       </ResponsiveContainer>
                     </div>

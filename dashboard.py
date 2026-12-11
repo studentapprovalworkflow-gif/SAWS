@@ -130,6 +130,20 @@ def _is_rejected_status_(workflow, row):
     return _has_rejection_history_(row)
 
 
+def _rejected_stage_(workflow, row):
+    stage = row.get('Last Rejected Stage')
+    if stage in ('Admin', 'Head Office'):
+        return stage
+    if workflow == 'Discontinue' and row.get('Status') == config.STATUS_PENDING_CORRECTION:
+        return 'Head Office'
+
+    admin_rejected = row.get('Admin Approval') == 'REJECTED'
+    head_office_rejected = row.get('Head Office Decision') == 'REJECTED'
+    if admin_rejected != head_office_rejected:
+        return 'Admin' if admin_rejected else 'Head Office'
+    return None
+
+
 def _needs_role_attention_(role, workflow, row):
     status = row.get('Status')
     if workflow == 'Discontinue' and status == config.STATUS_PENDING_CORRECTION:
@@ -363,12 +377,29 @@ def get_dashboard_data_(user, params=None):
                     continue
                 daily_branch_counts[branch] += 1
 
-        branch_workflow_counts = defaultdict(
-            lambda: defaultdict(lambda: {
+        def empty_branch_workflow_count():
+            counts = {
                 'active': 0, 'approved': 0, 'rejected': 0, 'total': 0,
                 'monthlyActive': 0, 'monthlyApproved': 0,
                 'monthlyRejected': 0, 'monthlyTotal': 0,
-            })
+            }
+            if user['role'] == config.ROLE_HEAD_OFFICE:
+                counts.update({
+                    'adminActive': 0,
+                    'headOfficeActive': 0,
+                    'monthlyAdminActive': 0,
+                    'monthlyHeadOfficeActive': 0,
+                    'adminRejected': 0,
+                    'headOfficeRejected': 0,
+                    'otherRejected': 0,
+                    'monthlyAdminRejected': 0,
+                    'monthlyHeadOfficeRejected': 0,
+                    'monthlyOtherRejected': 0,
+                })
+            return counts
+
+        branch_workflow_counts = defaultdict(
+            lambda: defaultdict(empty_branch_workflow_count)
         )
         for name in selected_workflows:
             active, completed, _ = workflow_rows[name]
@@ -377,8 +408,22 @@ def get_dashboard_data_(user, params=None):
                 branch_workflow_count = branch_workflow_counts[branch][name]
                 if _needs_role_attention_(user['role'], name, row):
                     branch_workflow_count['active'] += 1
-                if _is_rejected_status_(name, row):
+                status = row.get('Status')
+                if user['role'] == config.ROLE_HEAD_OFFICE:
+                    if status in ADMIN_STATUSES:
+                        branch_workflow_count['adminActive'] += 1
+                    if status in HEAD_OFFICE_STATUSES:
+                        branch_workflow_count['headOfficeActive'] += 1
+                is_rejected = _is_rejected_status_(name, row)
+                if is_rejected:
                     branch_workflow_count['rejected'] += 1
+                    if user['role'] == config.ROLE_HEAD_OFFICE:
+                        rejected_stage = _rejected_stage_(name, row)
+                        rejected_count_key = {
+                            'Admin': 'adminRejected',
+                            'Head Office': 'headOfficeRejected',
+                        }.get(rejected_stage, 'otherRejected')
+                        branch_workflow_count[rejected_count_key] += 1
                 branch_workflow_count['total'] += 1
                 entry_date = _parse_dt(
                     row.get('Entry Date') or row.get('SCM Updated Date')
@@ -386,8 +431,22 @@ def get_dashboard_data_(user, params=None):
                 if entry_date and (entry_date.year, entry_date.month) == (today.year, today.month):
                     if _needs_role_attention_(user['role'], name, row):
                         branch_workflow_count['monthlyActive'] += 1
-                    if _is_rejected_status_(name, row):
+                    if user['role'] == config.ROLE_HEAD_OFFICE:
+                        if status in ADMIN_STATUSES:
+                            branch_workflow_count['monthlyAdminActive'] += 1
+                        if status in HEAD_OFFICE_STATUSES:
+                            branch_workflow_count['monthlyHeadOfficeActive'] += 1
+                    if is_rejected:
                         branch_workflow_count['monthlyRejected'] += 1
+                        if user['role'] == config.ROLE_HEAD_OFFICE:
+                            monthly_rejected_count_key = {
+                                'Admin': 'monthlyAdminRejected',
+                                'Head Office': 'monthlyHeadOfficeRejected',
+                            }.get(
+                                rejected_stage,
+                                'monthlyOtherRejected',
+                            )
+                            branch_workflow_count[monthly_rejected_count_key] += 1
                     branch_workflow_count['monthlyTotal'] += 1
             for row in completed:
                 branch = str(row.get('Branch') or 'Unknown').strip() or 'Unknown'
@@ -414,11 +473,7 @@ def get_dashboard_data_(user, params=None):
         branch_workflow_count = [
             {'branch': branch, 'workflows': {
                 name: branch_workflow_counts.get(branch, {}).get(
-                    name, {
-                        'active': 0, 'approved': 0, 'rejected': 0, 'total': 0,
-                        'monthlyActive': 0, 'monthlyApproved': 0,
-                        'monthlyRejected': 0, 'monthlyTotal': 0,
-                    }
+                    name, empty_branch_workflow_count()
                 )
                 for name in selected_workflows
             }}
