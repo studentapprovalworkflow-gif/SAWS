@@ -2,7 +2,8 @@
 audit_log.py
 Append-only log of security-relevant actions. Direct port of AuditLog.gs.
 """
-from datetime import datetime, timezone
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import config
 from db_utils import append_row_, invalidate_cache_, read_sheet_as_objects_
@@ -10,7 +11,7 @@ from db_utils import append_row_, invalidate_cache_, read_sheet_as_objects_
 
 def log_audit_(user_email, action, details, branch, browser):
     append_row_(config.SHEET_AUDITLOGS, {
-        'Timestamp': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+        'Timestamp': datetime.now(ZoneInfo(config.APP_TIMEZONE)).isoformat(timespec='seconds'),
         'User Email': user_email or '',
         'Action': action or '',
         'Details': details or '',

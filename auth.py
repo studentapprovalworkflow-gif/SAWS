@@ -17,6 +17,7 @@ import smtplib
 import time
 import uuid
 from email.mime.text import MIMEText
+from zoneinfo import ZoneInfo
 
 import config
 from db_utils import (
@@ -220,7 +221,11 @@ def request_password_reset_(payload):
                 'Token': token,
                 'Email': record['Email'],
                 'Created Date': now_iso_(),
-                'Expires At': format_datetime_(__import__('datetime').datetime.fromtimestamp(expires)),
+                'Expires At': format_datetime_(
+                    __import__('datetime').datetime.fromtimestamp(
+                        expires, ZoneInfo(config.APP_TIMEZONE)
+                    )
+                ),
                 'Used': False,
             })
 
@@ -285,7 +290,9 @@ def reset_password_with_token_(payload):
         expires_at = _dt.datetime.fromisoformat(str(match.get('Expires At')))
     except Exception:
         raise ApiError('AUTH_INVALID_RESET_TOKEN')
-    if expires_at < _dt.datetime.now():
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=ZoneInfo(config.APP_TIMEZONE))
+    if expires_at < _dt.datetime.now(ZoneInfo(config.APP_TIMEZONE)):
         raise ApiError('AUTH_INVALID_RESET_TOKEN')
 
     user_record = find_user_record_by_email_(match['Email'])

@@ -56,6 +56,7 @@ else:
 # computed once at import time so the default "just works" without
 # anyone having to hand-convert timezones.
 BACKUP_TIMEZONE = os.environ.get('BACKUP_TIMEZONE', 'Asia/Kolkata')
+APP_TIMEZONE = os.environ.get('APP_TIMEZONE', 'Asia/Kolkata')
 BACKUP_LOCAL_HOUR = int(os.environ.get('BACKUP_LOCAL_HOUR', '1'))  # 1:00 AM local time
 
 

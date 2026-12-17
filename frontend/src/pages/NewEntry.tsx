@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { submitStudentEntry, submitInactive, submitTransfer, listBranches, ApiError } from '@/lib/apiClient';
 import { useAuth } from '@/context/AuthContext';
 import { useDraftAutosave, loadDraft, clearDraft } from '@/hooks/useDraftAutosave';
+import { formatIstDateTime, formatIstTime } from '@/lib/dateTime';
 
 function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -368,7 +369,7 @@ export default function NewEntry() {
         <div className="rounded-md bg-amber-light text-ink-900 text-sm px-3 py-2 flex items-center justify-between gap-3">
           <span>
             Restored a draft you were typing at{' '}
-            {new Date(restoredDraftAt[workflow]!).toLocaleString()} - nothing was lost.
+            {formatIstDateTime(new Date(restoredDraftAt[workflow]!))} - nothing was lost.
             {' '}(Attached images aren't part of the draft; re-attach them if needed.)
           </span>
           <button
@@ -542,7 +543,7 @@ function DraftSavedIndicator({ lastSavedAt }: { lastSavedAt: number | null }) {
   if (!lastSavedAt) return <span />;
   return (
     <span className="text-xs text-ink-700/50">
-      Draft autosaved at {new Date(lastSavedAt).toLocaleTimeString()}
+      Draft autosaved at {formatIstTime(new Date(lastSavedAt))}
     </span>
   );
 }

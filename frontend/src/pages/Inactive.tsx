@@ -51,6 +51,8 @@ import {
 import type { InactiveEntry, InactiveStatus } from '@/types';
 import { INACTIVE_STATUS_LABELS } from '@/types';
 import { rejectionHistoryForRecord } from '@/lib/rejectionHistory';
+import { formatIstDateTime } from '@/lib/dateTime';
+import { getIstDateStamp } from '@/lib/dateTime';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -493,7 +495,7 @@ function formatRejectionDate(value?: string) {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+  return formatIstDateTime(date);
 }
 
 function ReasonBoxInactive({label,value,defaultOpen,updatedAt,forRoles}:{label:string;value?:string;defaultOpen?:boolean;updatedAt?:string;forRoles?:string[]}) {
@@ -767,7 +769,7 @@ export default function Inactive() {
         return;
       }
 
-      const baseName = `inactive_${tab === 'completed' ? 'approved' : 'active'}_${new Date().toISOString().slice(0, 10)}`;
+      const baseName = `inactive_${tab === 'completed' ? 'approved' : 'active'}_${getIstDateStamp()}`;
 
       if (format === 'csv') {
         const headers = Object.keys(exportRows[0]);

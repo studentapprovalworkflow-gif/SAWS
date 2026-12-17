@@ -18,6 +18,8 @@ import {
 } from '@/components/ListControls';
 import type { TransferEntry, TransferStatus } from '@/types';
 import { TRANSFER_STATUS_LABELS } from '@/types';
+import { formatIstDateTime } from '@/lib/dateTime';
+import { getIstDateStamp } from '@/lib/dateTime';
 import { rejectionHistoryForRecord } from '@/lib/rejectionHistory';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
@@ -210,7 +212,7 @@ function formatRejectionDate(value?: string) {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+  return formatIstDateTime(date);
 }
 
 function TransferReasonBox({ value, defaultOpen, label = 'Reason', updatedAt, forRoles }: { value?: string; defaultOpen?: boolean; label?: string; updatedAt?: string; forRoles?: string[] }) {
@@ -377,7 +379,7 @@ export default function Transfer() {
       do { const r=await listTransfer(tab==='completed'?'completed':'response',{search:search.trim()||undefined,branches:branchFilters.length?branchFilters:undefined,batch:batchFilter||undefined,page:pg,pageSize:200}); all.push(...r.rows); totalRows=r.total; pg++; if(!r.rows.length)break; } while(all.length<totalRows);
       if(!all.length){setError('There are no records to download for the current filters.');return;}
       const out=all.map(r=>({'Sl No':r['Sl No'],Branch:r.Branch,MID:r.MID,'Student Name':r['Student Name'],'Phone Number 1':r['Phone Number 1'],'Phone Number 2':r['Phone Number 2']||'','Phone Number 3':r['Phone Number 3']||'','Transfer To Branch':r['Transfer To Branch'],Reason:r.Reason,Status:transferStatusDisplay(r),'Entry Date':r['Entry Date']||'','Head Office Decision':r['Head Office Decision']||'','Head Office Name':r['Head Office Name']||'','Head Office Date':r['Head Office Date']||'','Admin Approval':r['Admin Approval']||'','Admin Name':r['Admin Name']||'','Approval Date':r['Approval Date']||'','Last Rejection Reason':r['Last Rejection Reason']||'','Last Rejected By':r['Last Rejected By']||'','Last Rejected Stage':r['Last Rejected Stage']||'','Last Rejected Date':r['Last Rejected Date']||''}));
-      const base=`transfer_${tab==='completed'?'approved':'active'}_${new Date().toISOString().slice(0,10)}`;
+      const base=`transfer_${tab==='completed'?'approved':'active'}_${getIstDateStamp()}`;
       if(format==='csv'){const h=Object.keys(out[0]);const esc=(v:unknown)=>{const x=v==null?'':String(v);return /[",\n]/.test(x)?`"${x.replace(/"/g,'""')}"`:x};const csv=[h.join(','),...out.map(r=>h.map(k=>esc(r[k as keyof typeof r])).join(','))].join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'}));a.download=`${base}.csv`;a.click();}
       else if(format==='xlsx'){const ws=XLSX.utils.json_to_sheet(out);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,tab==='completed'?'Approved':'Active');XLSX.writeFile(wb,`${base}.xlsx`);}
       else {const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4'});autoTable(doc,{head:[Object.keys(out[0])],body:out.map(r=>Object.values(r)),styles:{fontSize:6},headStyles:{fontSize:6},margin:{top:12,right:5,bottom:10,left:5}});doc.save(`${base}.pdf`);}

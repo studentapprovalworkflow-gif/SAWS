@@ -70,6 +70,45 @@ class DashboardStatusDistributionRowsTests(unittest.TestCase):
         with self.assertRaises(ApiError):
             self._get_rows({'metric': 'statusDistribution', 'status': 'Approved'})
 
+    def test_branch_workflow_click_returns_active_records_for_that_branch(self):
+        with patch.object(
+            dashboard,
+            'read_sheet_as_objects_',
+            side_effect=lambda sheet_name: self.sheets[sheet_name],
+        ):
+            result = dashboard.get_dashboard_rows_(
+                {'role': config.ROLE_ADMIN, 'branch': ''},
+                {'metric': 'branchWorkflow', 'branch': 'ALPHA', 'category': 'active'},
+            )
+
+        self.assertEqual(result['total'], 1)
+        self.assertEqual(result['rows'][0]['mid'], 'D-1')
+
+    def test_branch_workflow_click_returns_approved_records(self):
+        with patch.object(
+            dashboard,
+            'read_sheet_as_objects_',
+            side_effect=lambda sheet_name: self.sheets[sheet_name],
+        ):
+            result = dashboard.get_dashboard_rows_(
+                {'role': config.ROLE_ADMIN, 'branch': ''},
+                {'metric': 'branchWorkflow', 'branch': 'ALPHA', 'category': 'approved'},
+            )
+
+        self.assertEqual(
+            {row['mid'] for row in result['rows']},
+            {'D-3', 'I-3'},
+        )
+        self.assertTrue(all(row['tab'] == 'completed' for row in result['rows']))
+
+    def test_branch_workflow_click_rejects_head_office_only_categories_for_admin(self):
+        with self.assertRaises(ApiError):
+            self._get_rows({
+                'metric': 'branchWorkflow',
+                'branch': 'ALPHA',
+                'category': 'headOfficeRejected',
+            })
+
     def test_admin_pending_rows_only_include_admin_stage(self):
         with patch.object(
             dashboard,

@@ -32,6 +32,7 @@ import {
   type GlobalMidSearchResult
 } from '@/lib/apiClient';
 import { sortBranchNames } from '@/lib/branchOrder';
+import { getIstDateStamp } from '@/lib/dateTime';
 import { useBulkTasks } from '@/context/BulkTaskContext';
 import { useAuth } from '@/context/AuthContext';
 import { INACTIVE_STATUS_LABELS, STATUS_LABELS, TRANSFER_STATUS_LABELS } from '@/types';
@@ -626,7 +627,7 @@ function DownloadSection({ branchNames }: { branchNames: string[] }) {
           }
         });
 
-        const stamp = new Date().toISOString().slice(0, 10);
+        const stamp = getIstDateStamp();
         XLSX.writeFile(workbook, `bulk-export-${stamp}.xlsx`);
 
         return { message: `${totalRows} row(s) downloaded.` };

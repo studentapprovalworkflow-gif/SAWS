@@ -81,6 +81,23 @@ def is_scm_editable_stage_(row_or_status):
     return (not status) or status == config.STATUS_PENDING_SCM
 
 
+def is_scm_rejected_detail_editable_(row):
+    """SCM may edit student details only while a rejected record awaits correction."""
+    status = row.get('Status')
+    if status == config.STATUS_PENDING_CORRECTION:
+        return True
+    if status != config.STATUS_PENDING_SCM:
+        return False
+    return bool(
+        row.get('Last Rejected By')
+        or row.get('Last Rejected Stage')
+        or row.get('Last Rejected Date')
+        or row.get('Last Rejection Reason')
+        or row.get('Admin Approval') == 'REJECTED'
+        or row.get(config.REJECTION_HISTORY_COLUMN)
+    )
+
+
 def is_hof_editable_stage_(row_or_status):
     """
     True on HOF's very first (unfilled) submission for this record,
@@ -264,6 +281,7 @@ def filter_student_row_for_role_(row, user):
             out.pop(key, None)
         editable = is_scm_editable_stage_(row)
         out['canEdit'] = editable
+        out['canEditStudentDetails'] = is_scm_rejected_detail_editable_(row)
         out['Awaiting My Action'] = editable
         # Item 1: SCM's own reason is hidden while it's under review
         # (submitted, locked, awaiting Head Office/Admin) - only

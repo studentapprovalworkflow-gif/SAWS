@@ -50,6 +50,7 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { BranchFilter, BatchFilter, MultiSelectFilter, DEFAULT_PAGE_SIZE } from '@/components/ListControls';
 import { rejectionHistoryForRecord } from '@/lib/rejectionHistory';
+import { formatIstDateTime, getIstDateStamp } from '@/lib/dateTime';
 import type { CorrectableRole, StudentEntry, StudentStatus } from '@/types';
 import { STATUS_LABELS } from '@/types';
 
@@ -135,7 +136,7 @@ function downloadPdf(filename: string, title: string, rows: Record<string, unkno
   doc.text(title, 32, 28);
   doc.setFontSize(8);
   doc.setTextColor(120);
-  doc.text(`Generated ${new Date().toLocaleString()} · ${rows.length} row(s)`, 32, 42);
+  doc.text(`Generated ${formatIstDateTime(new Date())} · ${rows.length} row(s)`, 32, 42);
   autoTable(doc, {
     startY: 52,
     head: [headers],
@@ -442,7 +443,7 @@ export default function Students() {
         return;
       }
       const rows = result.rows as unknown as Record<string, unknown>[];
-      const stamp = new Date().toISOString().slice(0, 10);
+      const stamp = getIstDateStamp();
       const base = `students-${tab}-${stamp}`;
       if (format === 'csv') downloadCsv(`${base}.csv`, rows);
       else if (format === 'xlsx') downloadXlsx(`${base}.xlsx`, rows);
@@ -1040,6 +1041,8 @@ function computeStudentRowState(
   // sheet === 'response' guards against a stale/cached row from the
   // Completed list ever showing action buttons.
   const scmCanAct = userRole === 'SCM' && row.canEdit === true && sheet === 'response';
+  const scmCanEditDetails =
+    userRole === 'SCM' && row.canEditStudentDetails === true && sheet === 'response';
   const hofCanAct = userRole === 'HOF' && row.canEdit === true && sheet === 'response';
   const managerCanAct = userRole === 'Manager' && row.canEdit === true && sheet === 'response';
   const adminCanDecide = userRole === 'Admin' && status === 'PENDING_ADMIN' && sheet === 'response';
@@ -1058,6 +1061,7 @@ function computeStudentRowState(
     reasonText,
     adminReasons,
     scmCanAct,
+    scmCanEditDetails,
     hofCanAct,
     managerCanAct,
     adminCanDecide,
@@ -1175,7 +1179,7 @@ function formatUpdatedAt(value?: string) {
   if (!value) return null;
   const d = new Date(value);
   if (isNaN(d.getTime())) return value;
-  return d.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+  return formatIstDateTime(d);
 }
 
 function formatWorkflowDate(value?: string) {
@@ -1184,8 +1188,8 @@ function formatWorkflowDate(value?: string) {
   const d = new Date(dateOnly ? `${value}T00:00:00` : value);
   if (isNaN(d.getTime())) return value;
   return dateOnly
-    ? d.toLocaleDateString('en-IN', { dateStyle: 'medium' })
-    : d.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+    ? d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium' })
+    : formatIstDateTime(d);
 }
 
 function ReasonBox({
@@ -1278,7 +1282,7 @@ function StudentDetailsModal({
   const [copiedPhone, setCopiedPhone] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const state = computeStudentRowState(row, isAdmin, isHeadOffice, sheet, user?.role);
-  const { hasFullView, status, phones, reasonText, adminReasons, scmCanAct, hofCanAct, managerCanAct, adminCanDecide, headOfficeCanDecide, wasRejected } = state;
+  const { hasFullView, status, phones, reasonText, adminReasons, scmCanAct, scmCanEditDetails, hofCanAct, managerCanAct, adminCanDecide, headOfficeCanDecide, wasRejected } = state;
   const zoom = useImageZoom();
 
   const approveMutation = useMutation({
@@ -1353,7 +1357,7 @@ function StudentDetailsModal({
             <div className="space-y-1.5 text-sm text-ink-700/80">
               <p>Last present: {row['Last Present Day'] || '—'}</p>
               <p>Days Since Last Present: {row['Days Since Last Present'] ?? row['Days Since Present'] ?? '—'}</p>
-              <p>Entry date: {row['Entry Date'] ? new Date(row['Entry Date']).toLocaleDateString() : '—'}</p>
+              <p>Entry date: {row['Entry Date'] ? new Date(row['Entry Date']).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium' }) : '—'}</p>
               {row['Discontinue Converted Date'] && <>
                 <p>Inactive from: {formatWorkflowDate(row['Inactive From'])}</p>
                 <p>Inactive to: {formatWorkflowDate(row['Inactive To'])}</p>
@@ -1410,7 +1414,7 @@ function StudentDetailsModal({
               <Clock size={14} /> {reasonText ? 'Edit reason' : 'Add reason'}
             </button>
           )}
-          {scmCanAct && (
+          {scmCanEditDetails && (
             <button onClick={() => onEditDetails()} className="inline-flex items-center gap-1.5 rounded-md border border-ink-200 px-3 py-1.5 text-sm hover:bg-white">
               <Pencil size={14} /> Edit student details
             </button>
@@ -1447,7 +1451,7 @@ function StudentExpandedDetails({
   const [copiedPhone, setCopiedPhone] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const state = computeStudentRowState(row, isAdmin, isHeadOffice, sheet, user?.role);
-  const { hasFullView, status, phones, reasonText, adminReasons, scmCanAct, hofCanAct, managerCanAct, adminCanDecide, headOfficeCanDecide, wasRejected } = state;
+  const { hasFullView, status, phones, reasonText, adminReasons, scmCanAct, scmCanEditDetails, hofCanAct, managerCanAct, adminCanDecide, headOfficeCanDecide, wasRejected } = state;
   const zoom = useImageZoom();
 
   const approveMutation = useMutation({
@@ -1514,7 +1518,7 @@ function StudentExpandedDetails({
             <div className="space-y-1.5 text-sm text-ink-700/80">
               <p>Last present: {row['Last Present Day'] || '—'}</p>
               <p>Days Since Last Present: {row['Days Since Last Present'] ?? row['Days Since Present'] ?? '—'}</p>
-              <p>Entry date: {row['Entry Date'] ? new Date(row['Entry Date']).toLocaleDateString() : '—'}</p>
+              <p>Entry date: {row['Entry Date'] ? new Date(row['Entry Date']).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium' }) : '—'}</p>
               {row['Discontinue Converted Date'] && <>
                 <p>Inactive from: {formatWorkflowDate(row['Inactive From'])}</p>
                 <p>Inactive to: {formatWorkflowDate(row['Inactive To'])}</p>
@@ -1571,7 +1575,7 @@ function StudentExpandedDetails({
               <Clock size={14} /> {reasonText ? 'Edit reason' : 'Add reason'}
             </button>
           )}
-          {scmCanAct && (
+          {scmCanEditDetails && (
             <button onClick={(e) => { e.stopPropagation(); onEditDetails(); }} className="inline-flex items-center gap-1.5 rounded-md border border-ink-200 px-3 py-1.5 text-sm hover:bg-white">
               <Pencil size={14} /> Edit student details
             </button>
@@ -2503,8 +2507,8 @@ function ScmEditDetailsModal({
       <h3 className="font-display text-xl mb-1">Edit student details</h3>
       <p className="text-sm text-ink-700/60 mb-5">
         {row['Student Name']} &middot; {row.MID} &middot; {row.Branch}. This is only the
-        student's own details — to change your reason, use the reason field instead. Locks once
-        Head Office decides on this entry.
+        student's own details — to change your reason, use the reason field instead. Available
+        while this rejected entry is awaiting correction.
       </p>
 
       <form onSubmit={handleSubmit} className="space-y-4">

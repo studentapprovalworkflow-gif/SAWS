@@ -53,6 +53,7 @@ import {
 } from '@/lib/apiClient';
 import { readOverviewFilters, writeOverviewFilters } from '@/lib/sessionState';
 import { sortBranchNames } from '@/lib/branchOrder';
+import { formatIstDateTime, getIstDateStamp } from '@/lib/dateTime';
 import { useAuth } from '@/context/AuthContext';
 import GlobalMidSearch from '@/components/GlobalMidSearch';
 import type { DashboardData, DashboardWorkflow } from '@/types';
@@ -111,6 +112,7 @@ type DashboardSelection =
   | { kind: 'metric'; metric: OverviewMetric }
   | { kind: 'status'; workflow: DashboardWorkflow; status: string }
   | { kind: 'branchEntries'; branch: string }
+  | { kind: 'branchWorkflow'; branch: string; category: string; monthly: boolean }
   | { kind: 'branchActivity'; branch: string };
 
 type ActivitySortKey = 'timestamp' | 'userEmail' | 'action' | 'details';
@@ -181,7 +183,7 @@ function downloadOverviewPdf(
   doc.setTextColor(110);
   doc.text(`Branch: ${branchLabel}`, 40, 62);
   doc.text(
-    dateRangeLabel ? `Period: ${dateRangeLabel}` : `Generated ${new Date().toLocaleString()}`,
+    dateRangeLabel ? `Period: ${dateRangeLabel}` : `Generated ${formatIstDateTime(new Date())}`,
     40,
     76
   );
@@ -235,11 +237,11 @@ function downloadOverviewPdf(
   }
 
   const safeBranch = branchLabel.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
-  doc.save(`overview-${safeBranch}-${new Date().toISOString().slice(0, 10)}.pdf`);
+  doc.save(`overview-${safeBranch}-${getIstDateStamp()}.pdf`);
 }
 
 function downloadDashboardDataFile(format: 'csv' | 'xlsx' | 'pdf', data: DashboardExportData) {
-  const fileBase = `sdms_data_${new Date().toISOString().slice(0, 10)}`;
+  const fileBase = `sdms_data_${getIstDateStamp()}`;
   const values = data.rows.map((row) => data.columns.map((column) => row[column] ?? ''));
   if (format === 'csv') {
     const escape = (value: string | number) => {
@@ -529,7 +531,14 @@ export default function Overview() {
   const dashboardRowsQuery = useQuery({
     queryKey: ['dashboard-rows', dashboardSelection, branchFilters, workflowFilters, dateFrom, dateTo],
     queryFn: () => {
-      const selectionParams = dashboardSelection?.kind === 'status'
+      const selectionParams = dashboardSelection?.kind === 'branchWorkflow'
+        ? {
+            metric: 'branchWorkflow',
+            branch: dashboardSelection.branch,
+            category: dashboardSelection.category,
+            monthly: dashboardSelection.monthly,
+          }
+        : dashboardSelection?.kind === 'status'
         ? { metric: 'statusDistribution', workflow: dashboardSelection.workflow, status: dashboardSelection.status }
         : dashboardSelection?.kind === 'branchEntries'
           ? { metric: 'monthlyEntries', branch: dashboardSelection.branch }
@@ -538,7 +547,7 @@ export default function Overview() {
             : { metric: dashboardSelection?.kind === 'metric' ? dashboardSelection.metric : '' };
       return callApi<DashboardRowsResult>('dashboard.rows', {
         ...selectionParams,
-        ...(dashboardSelection?.kind !== 'branchEntries' && dashboardSelection?.kind !== 'branchActivity' && hasFullVisibility && branchFilters.length ? { branches: branchFilters } : {}),
+        ...(dashboardSelection?.kind !== 'branchEntries' && dashboardSelection?.kind !== 'branchActivity' && dashboardSelection?.kind !== 'branchWorkflow' && hasFullVisibility && branchFilters.length ? { branches: branchFilters } : {}),
         ...(dashboardSelection?.kind !== 'status' && workflowFilters.length ? { workflows: workflowFilters } : {}),
         ...(dateFrom ? { dateFrom } : {}),
         ...(dateTo ? { dateTo } : {})
@@ -547,7 +556,8 @@ export default function Overview() {
     enabled: !!dashboardSelection && (
       hasFullVisibility ||
       user?.role === 'SCM' ||
-      dashboardSelection.kind === 'branchEntries'
+      dashboardSelection.kind === 'branchEntries' ||
+      dashboardSelection.kind === 'branchWorkflow'
     )
   });
   const dashboardRows = dashboardRowsQuery.data?.rows ?? [];
@@ -628,9 +638,6 @@ export default function Overview() {
         result.approved += tableCountMode === 'monthly'
           ? counts?.monthlyApproved ?? 0
           : counts?.approved ?? 0;
-        result.rejected += tableCountMode === 'monthly'
-          ? counts?.monthlyRejected ?? 0
-          : counts?.rejected ?? 0;
         if (hasFullVisibility && user?.role === 'Head Office') {
           result.adminRejected += tableCountMode === 'monthly'
             ? counts?.monthlyAdminRejected ?? 0
@@ -646,7 +653,6 @@ export default function Overview() {
         adminActive: 0,
         headOfficeActive: 0,
         approved: 0,
-        rejected: 0,
         adminRejected: 0,
         headOfficeRejected: 0,
       },
@@ -656,7 +662,7 @@ export default function Overview() {
       : totals.active;
     const rejectedTotal = user?.role === 'Head Office'
       ? totals.adminRejected + totals.headOfficeRejected
-      : totals.rejected;
+      : 0;
     return {
       branch: entry.branch,
       ...totals,
@@ -688,6 +694,26 @@ export default function Overview() {
     setSelectedStatuses([]);
     setDashboardSelection({ kind: 'branchEntries', branch });
   };
+  const openBranchWorkflowDetails = (entry: unknown, category: string) => {
+    if (typeof entry !== 'object' || entry === null) return;
+    const chartEntry = entry as { branch?: unknown; payload?: { branch?: unknown } };
+    const branch = typeof chartEntry.branch === 'string'
+      ? chartEntry.branch
+      : typeof chartEntry.payload?.branch === 'string'
+        ? chartEntry.payload.branch
+        : '';
+    if (!branch) return;
+    setOpenColumnFilter(null);
+    setSelectedBranches([]);
+    setSelectedWorkflows([]);
+    setSelectedStatuses([]);
+    setDashboardSelection({
+      kind: 'branchWorkflow',
+      branch,
+      category,
+      monthly: tableCountMode === 'monthly',
+    });
+  };
   const openBranchActivity = (branch: string) => {
     setOpenColumnFilter(null);
     setSelectedActivityActions([]);
@@ -710,7 +736,7 @@ export default function Overview() {
     setDownloadMenuLevel('root');
     setDownloadError(null);
     try {
-      const base = `sdms_dashboard_${new Date().toISOString().slice(0, 10)}`;
+      const base = `sdms_dashboard_${getIstDateStamp()}`;
       const rows = [
         ...visibleCardDefs.map(({ key, label }) => ({ Section: 'KPI', Item: label, Pending: '', Active: '', Approved: '', Rejected: '', Total: String(data.cards[key]) })),
         ...data.charts.workflowComparison.map((w) => ({ Section: 'Workflow', Item: w.workflow, Pending: '', Active: String(w.active), Approved: String(w.approved), Rejected: hasFullVisibility ? String(w.rejected) : '', Total: String(w.total) })),
@@ -778,7 +804,7 @@ export default function Overview() {
       XLSX.utils.book_append_sheet(workbook, worksheet, 'Conversion by Area');
       XLSX.writeFile(
         workbook,
-        `area_wise_conversion_report_${new Date().toISOString().slice(0, 10)}.xlsx`
+        `area_wise_conversion_report_${getIstDateStamp()}.xlsx`
       );
     } catch (error) {
       const detail = error instanceof ApiError
@@ -1144,7 +1170,12 @@ export default function Overview() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
             <div className="bg-white rounded-lg border border-ink-100 shadow-panel p-5 flex flex-col min-w-0 lg:col-span-2">
               <div className="flex items-center justify-between mb-3 shrink-0">
-                <h3 className="text-sm font-medium">Records by branch and workflow</h3>
+                <div>
+                  <h3 className="text-sm font-medium">Records by branch and workflow</h3>
+                  {branchWorkflowView === 'chart' && (
+                    <p className="mt-1 text-[11px] text-ink-700/50">Select a bar to view its records</p>
+                  )}
+                </div>
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   <div className="inline-flex rounded-md border border-ink-200 bg-paper p-0.5" role="group" aria-label="Count period">
                     {(['monthly', 'total'] as const).map((mode) => (
@@ -1337,17 +1368,17 @@ export default function Overview() {
                           <Legend />
                           {user?.role === 'Head Office' ? (
                             <>
-                              <Bar dataKey="adminActive" name="Admin Active" stackId="records" fill="#3478d4" />
-                              <Bar dataKey="headOfficeActive" name="Head Office Active" stackId="records" fill="#22a699" />
+                              <Bar dataKey="adminActive" name="Admin Active" stackId="records" fill="#3478d4" onClick={(entry: unknown) => openBranchWorkflowDetails(entry, 'adminActive')} />
+                              <Bar dataKey="headOfficeActive" name="Head Office Active" stackId="records" fill="#22a699" onClick={(entry: unknown) => openBranchWorkflowDetails(entry, 'headOfficeActive')} />
                             </>
                           ) : (
-                            <Bar dataKey="active" name="Active" stackId="records" fill="#3478d4" />
+                            <Bar dataKey="active" name="Active" stackId="records" fill="#3478d4" onClick={(entry: unknown) => openBranchWorkflowDetails(entry, 'active')} />
                           )}
-                          <Bar dataKey="approved" name="Approved" stackId="records" fill="#ed6b3b" />
+                          <Bar dataKey="approved" name="Approved" stackId="records" fill="#ed6b3b" onClick={(entry: unknown) => openBranchWorkflowDetails(entry, 'approved')} />
                           {user?.role === 'Head Office' ? (
                             <>
-                              <Bar dataKey="adminRejected" name="Admin Rejected" stackId="records" fill="#dc2626" />
-                              <Bar dataKey="headOfficeRejected" name="Head Office Rejected" stackId="records" fill="#9333ea">
+                              <Bar dataKey="adminRejected" name="Admin Rejected" stackId="records" fill="#dc2626" onClick={(entry: unknown) => openBranchWorkflowDetails(entry, 'adminRejected')} />
+                              <Bar dataKey="headOfficeRejected" name="Head Office Rejected" stackId="records" fill="#9333ea" onClick={(entry: unknown) => openBranchWorkflowDetails(entry, 'headOfficeRejected')}>
                                 <LabelList
                                   dataKey="stackTotal"
                                   position="top"
@@ -1358,15 +1389,7 @@ export default function Overview() {
                               </Bar>
                             </>
                           ) : (
-                            <Bar dataKey="rejected" name="Rejected" stackId="records" fill="#b7b7b7">
-                              <LabelList
-                                dataKey="stackTotal"
-                                position="top"
-                                fill="#374151"
-                                fontSize={10}
-                                formatter={(value: number) => value || ''}
-                              />
-                            </Bar>
+                            null
                           )}
                         </BarChart>
                       </ResponsiveContainer>
@@ -1622,7 +1645,18 @@ export default function Overview() {
                       ? `${dashboardSelection.workflow} — ${dashboardSelection.status} records`
                       : dashboardSelection.kind === 'branchEntries'
                         ? `${dashboardSelection.branch} — entries this month`
-                        : `${dashboardSelection.branch} — today’s activity`}
+                        : dashboardSelection.kind === 'branchActivity'
+                          ? `${dashboardSelection.branch} — today’s activity`
+                          : `${dashboardSelection.branch} — ${
+                              {
+                                active: 'Active',
+                                adminActive: 'Admin Active',
+                                headOfficeActive: 'Head Office Active',
+                                approved: 'Approved',
+                                adminRejected: 'Admin Rejected',
+                                headOfficeRejected: 'Head Office Rejected',
+                              }[dashboardSelection.category] ?? 'Workflow'
+                            } records${dashboardSelection.monthly ? ' this month' : ''}`}
                 </h3>
                 <p className="text-xs text-ink-700/60 mt-0.5">
                   {dashboardRowsQuery.data

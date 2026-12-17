@@ -34,6 +34,7 @@ import re
 import threading
 import time
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import psycopg2.extras
 
@@ -96,8 +97,12 @@ def ensure_sheets_exist_():
 # ---------------------------------------------------------------
 
 def format_datetime_(dt=None):
-    dt = dt or datetime.now()
-    return dt.strftime('%Y-%m-%dT%H:%M:%S')
+    timezone = ZoneInfo(config.APP_TIMEZONE)
+    dt = dt or datetime.now(timezone)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone)
+    dt = dt.astimezone(timezone)
+    return dt.isoformat(timespec='seconds')
 
 
 def format_date_only_(dt):
@@ -109,7 +114,7 @@ def format_date_only_(dt):
 
 
 def now_iso_():
-    return format_datetime_(datetime.now())
+    return format_datetime_(datetime.now(ZoneInfo(config.APP_TIMEZONE)))
 
 
 # ---------------------------------------------------------------

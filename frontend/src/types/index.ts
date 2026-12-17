@@ -59,6 +59,8 @@ export interface StudentEntry {
    * on every write - this is only for greying out the UI).
    */
   canEdit?: boolean;
+  /** SCM may update student details while the active record is rejected and awaiting correction. */
+  canEditStudentDetails?: boolean;
   canDataEdit?: boolean;
   canScmCorrect?: boolean;
   // Billing fields: present for SCM and Admin/Head Office views, omitted

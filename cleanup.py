@@ -29,6 +29,7 @@ Every delete (and every skip) is logged to config.SHEET_CLEANUP_LOG.
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import config
 import storage
@@ -88,7 +89,7 @@ def run_cleanup_(now=None):
     captured by at least one successful backup since being approved.
     Safe to call repeatedly (e.g. once a day from the scheduler).
     """
-    now = now or datetime.now()
+    now = now or datetime.now(ZoneInfo(config.APP_TIMEZONE))
     last_backup_at = _last_successful_backup_at_()
     deleted, skipped = 0, 0
     cutoff_date = (now - timedelta(days=config.RECORD_RETENTION_DAYS)).strftime('%Y-%m-%d')

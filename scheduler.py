@@ -16,6 +16,7 @@ import os
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import config
 
@@ -145,7 +146,9 @@ def _run_screenshot_cleanup_loop_():
             config.CLEANUP_ANCHOR_HOUR_IST, config.CLEANUP_INTERVAL_HOURS, config.SCHEDULER_TIMEZONE)
         time.sleep(max(sleep_seconds, 60))
         try:
-            cutoff = datetime.now() - timedelta(hours=config.SCREENSHOT_RETENTION_HOURS)
+            cutoff = datetime.now(ZoneInfo(config.APP_TIMEZONE)) - timedelta(
+                hours=config.SCREENSHOT_RETENTION_HOURS
+            )
             cutoff_date = cutoff.strftime('%Y-%m-%d')
             for sheet_name, fields in sheet_fields:
                 rows = query_cleanup_rows_(

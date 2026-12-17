@@ -13,6 +13,7 @@ a full reset back to SCM, unchanged from before.
 """
 from datetime import datetime
 import base64
+import math
 
 import config
 import storage
@@ -26,6 +27,7 @@ from audit_log import log_audit_
 from filters import (
     is_scm_editable_stage_, is_hof_editable_stage_, is_manager_editable_stage_,
     filter_student_rows_for_user_, get_rejected_roles_,
+    is_scm_rejected_detail_editable_,
 )
 from rejection_history import record_rejection_
 
@@ -479,24 +481,23 @@ SCM_EDITABLE_DETAIL_FIELDS = [
 
 def submit_scm_student_details_(user, mid, fields, browser):
     """
-    SCM edits identifying/contact/billing details on an active entry
+    SCM edits identifying/contact/billing details on a rejected entry
     in their own branch. Never touches Branch, Status, or any
-    reason/decision fields - that's submit_scm_reason_'s job. Gated
-    by the same is_scm_editable_stage_ lock as the reason itself.
+    reason/decision fields - that's submit_scm_reason_'s job.
     """
     require_role_(user, [config.ROLE_SCM])
-    # SCM may submit/correct their workflow reason, but may not use a
-    # separate student-detail editor. Head Office/Admin are the only
-    # roles allowed to directly edit data fields.
-    raise ApiError('AUTH_FORBIDDEN')
+    if not isinstance(fields, dict) or not fields:
+        raise ApiError('BAD_REQUEST')
 
     row = find_response_row_by_mid_(mid)
     if row['Branch'] != user['branch']:
         raise ApiError('AUTH_FORBIDDEN')
-    if not is_scm_editable_stage_(row):
+    if not is_scm_rejected_detail_editable_(row):
         raise ApiError('AUTH_FORBIDDEN')
 
     update = {k: v for k, v in fields.items() if k in SCM_EDITABLE_DETAIL_FIELDS}
+    if not update:
+        raise ApiError('BAD_REQUEST')
 
     if any(k in update for k in ('Phone Number 1', 'Phone Number 2', 'Phone Number 3')):
         try:
@@ -517,8 +518,18 @@ def submit_scm_student_details_(user, mid, fields, browser):
         update['MID'] = new_mid
 
     # Keep derived fields in sync when their inputs change.
-    next_billed = float(update.get('Total Billed', row.get('Total Billed') or 0) or 0)
-    next_paid = float(update.get('Total Paid', row.get('Total Paid') or 0) or 0)
+    try:
+        next_billed = float(update.get('Total Billed', row.get('Total Billed') or 0) or 0)
+        next_paid = float(update.get('Total Paid', row.get('Total Paid') or 0) or 0)
+    except (TypeError, ValueError):
+        raise ApiError('BAD_REQUEST')
+    if (
+        not math.isfinite(next_billed)
+        or not math.isfinite(next_paid)
+        or next_billed < 0
+        or next_paid < 0
+    ):
+        raise ApiError('BAD_REQUEST')
     if 'Total Billed' in update or 'Total Paid' in update:
         update['Arrear'] = next_billed - next_paid
     if update.get('Last Present Day'):

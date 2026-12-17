@@ -276,7 +276,7 @@ def get_dashboard_data_(user, params=None):
             'transferApproved': count_approved('Transfer'),
         }
 
-        today = datetime.now()
+        today = datetime.now(ZoneInfo(config.APP_TIMEZONE))
         for r in all_rows:
             d = _parse_dt(r.get('Entry Date') or r.get('SCM Updated Date'))
             if d and (d.year, d.month, d.day) == (today.year, today.month, today.day):
@@ -528,7 +528,8 @@ def get_dashboard_rows_(user, params=None):
     metric = str(params.get('metric') or '')
     supported_metrics = {
         'pending', 'awaitingHeadOffice', 'awaitingAdminApproval', 'approved',
-        'rejected', 'todaysEntries', 'monthlyEntries', 'statusDistribution', 'branchActivity',
+        'rejected', 'todaysEntries', 'monthlyEntries', 'statusDistribution',
+        'branchActivity', 'branchWorkflow',
     }
     if metric not in supported_metrics:
         raise ApiError('BAD_REQUEST')
@@ -549,6 +550,24 @@ def get_dashboard_rows_(user, params=None):
     selected_workflows = tuple(requested_workflows) if requested_workflows else available_workflows
     requested_workflow = str(params.get('workflow') or '').strip()
     requested_status = str(params.get('status') or '').strip()
+    requested_category = str(params.get('category') or '').strip()
+    if metric == 'branchWorkflow' and requested_category not in {
+        'active', 'adminActive', 'headOfficeActive', 'approved',
+        'adminRejected', 'headOfficeRejected',
+    }:
+        raise ApiError('BAD_REQUEST')
+    if metric == 'branchWorkflow':
+        head_office_categories = {
+            'adminActive', 'headOfficeActive', 'adminRejected', 'headOfficeRejected',
+        }
+        if (
+            (user['role'] == config.ROLE_HEAD_OFFICE and requested_category == 'active')
+            or (
+                user['role'] != config.ROLE_HEAD_OFFICE
+                and requested_category in head_office_categories
+            )
+        ):
+            raise ApiError('AUTH_FORBIDDEN')
     if requested_workflow and requested_workflow not in available_workflows:
         raise ApiError('BAD_REQUEST')
     if metric == 'statusDistribution' and (not requested_workflow or not requested_status):
@@ -588,7 +607,7 @@ def get_dashboard_rows_(user, params=None):
 
     head_office_statuses = HEAD_OFFICE_STATUSES
     admin_statuses = ADMIN_STATUSES
-    today = datetime.now()
+    today = datetime.now(ZoneInfo(config.APP_TIMEZONE))
     rows = []
     sources = {
         'Discontinue': (config.SHEET_RESPONSE, config.SHEET_COMPLETED),
@@ -599,6 +618,8 @@ def get_dashboard_rows_(user, params=None):
         (requested_workflow,) if metric == 'statusDistribution'
         else selected_workflows
     )
+    if metric == 'branchWorkflow' and len(requested_branches) != 1:
+        raise ApiError('BAD_REQUEST')
     for workflow in workflows_to_load:
         active_sheet, completed_sheet = sources[workflow]
         active = read_sheet_as_objects_(active_sheet)
@@ -607,7 +628,13 @@ def get_dashboard_rows_(user, params=None):
             active = [row for row in active if row.get('Status') != config.STATUS_INACTIVE_CONVERTED]
             completed = [row for row in completed if row.get('Status') != config.STATUS_INACTIVE_CONVERTED]
         scoped_rows = []
-        if metric == 'approved':
+        if metric == 'branchWorkflow':
+            category = requested_category
+            if category == 'approved':
+                scoped_rows = [(row, 'completed') for row in completed]
+            else:
+                scoped_rows = [(row, 'active') for row in active]
+        elif metric == 'approved':
             scoped_rows = [(row, 'completed') for row in completed]
         elif metric == 'statusDistribution':
             source_rows = completed if requested_status == 'Approved' else active
@@ -625,6 +652,26 @@ def get_dashboard_rows_(user, params=None):
                 continue
 
             status = row.get('Status')
+            if metric == 'branchWorkflow':
+                if category == 'active' and not _needs_role_attention_(user['role'], workflow, row):
+                    continue
+                if category == 'adminActive' and status not in ADMIN_STATUSES:
+                    continue
+                if category == 'headOfficeActive' and status not in HEAD_OFFICE_STATUSES:
+                    continue
+                if category in ('adminRejected', 'headOfficeRejected'):
+                    if not _is_rejected_status_(workflow, row):
+                        continue
+                    rejected_stage = _rejected_stage_(workflow, row)
+                    if rejected_stage != ('Admin' if category == 'adminRejected' else 'Head Office'):
+                        continue
+                if params.get('monthly'):
+                    date_value = row.get('Entry Date') or (
+                        row.get('Approval Date') if sheet == 'completed' else None
+                    ) or row.get('SCM Updated Date')
+                    chart_date = _parse_dt(date_value)
+                    if not chart_date or (chart_date.year, chart_date.month) != (today.year, today.month):
+                        continue
             if metric == 'statusDistribution':
                 chart_status = 'Approved' if sheet == 'completed' else _short_status_label(workflow, status)
                 if chart_status != requested_status:
@@ -817,7 +864,7 @@ def build_date_trend_(rows, date_field, num_buckets, granularity):
         if dd:
             buckets[key_for(dd)] += 1
     out = []
-    now = datetime.now()
+    now = datetime.now(ZoneInfo(config.APP_TIMEZONE))
     for i in range(num_buckets - 1, -1, -1):
         if granularity == 'day':
             d = now - timedelta(days=i)

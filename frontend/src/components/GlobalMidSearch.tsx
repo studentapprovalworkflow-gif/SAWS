@@ -7,6 +7,7 @@ import {
   STATUS_LABELS,
   TRANSFER_STATUS_LABELS
 } from '@/types';
+import { formatIstDateTime } from '@/lib/dateTime';
 
 type SearchRecord = GlobalMidSearchResult['results'][number];
 
@@ -52,11 +53,11 @@ function formatDetailValue(key: string, value: unknown): string {
 
   const dateMatch = value.match(/^(\d{4}-\d{2}-\d{2})(T.*)?$/);
   if (!dateMatch) return value;
-  const date = new Date(dateMatch[2] ? value : `${value}T00:00:00`);
+  const date = new Date(dateMatch[2] ? value : `${value}T00:00:00+05:30`);
   if (Number.isNaN(date.getTime())) return value;
   return dateMatch[2]
-    ? date.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
-    : date.toLocaleDateString('en-IN', { dateStyle: 'medium' });
+    ? formatIstDateTime(date)
+    : date.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium' });
 }
 
 function DetailSection({
