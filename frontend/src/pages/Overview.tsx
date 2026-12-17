@@ -1368,17 +1368,17 @@ export default function Overview() {
                           <Legend />
                           {user?.role === 'Head Office' ? (
                             <>
-                              <Bar dataKey="adminActive" name="Admin Active" stackId="records" fill="#3478d4" onClick={(entry: unknown) => openBranchWorkflowDetails(entry, 'adminActive')} />
-                              <Bar dataKey="headOfficeActive" name="Head Office Active" stackId="records" fill="#22a699" onClick={(entry: unknown) => openBranchWorkflowDetails(entry, 'headOfficeActive')} />
+                              <Bar dataKey="adminActive" name="Admin Active" stackId="records" fill="#3478d4" style={{ cursor: 'pointer' }} onClick={(entry: unknown) => openBranchWorkflowDetails(entry, 'adminActive')} />
+                              <Bar dataKey="headOfficeActive" name="Head Office Active" stackId="records" fill="#22a699" style={{ cursor: 'pointer' }} onClick={(entry: unknown) => openBranchWorkflowDetails(entry, 'headOfficeActive')} />
                             </>
                           ) : (
-                            <Bar dataKey="active" name="Active" stackId="records" fill="#3478d4" onClick={(entry: unknown) => openBranchWorkflowDetails(entry, 'active')} />
+                            <Bar dataKey="active" name="Active" stackId="records" fill="#3478d4" style={{ cursor: 'pointer' }} onClick={(entry: unknown) => openBranchWorkflowDetails(entry, 'active')} />
                           )}
-                          <Bar dataKey="approved" name="Approved" stackId="records" fill="#ed6b3b" onClick={(entry: unknown) => openBranchWorkflowDetails(entry, 'approved')} />
+                          <Bar dataKey="approved" name="Approved" stackId="records" fill="#ed6b3b" style={{ cursor: 'pointer' }} onClick={(entry: unknown) => openBranchWorkflowDetails(entry, 'approved')} />
                           {user?.role === 'Head Office' ? (
                             <>
-                              <Bar dataKey="adminRejected" name="Admin Rejected" stackId="records" fill="#dc2626" onClick={(entry: unknown) => openBranchWorkflowDetails(entry, 'adminRejected')} />
-                              <Bar dataKey="headOfficeRejected" name="Head Office Rejected" stackId="records" fill="#9333ea" onClick={(entry: unknown) => openBranchWorkflowDetails(entry, 'headOfficeRejected')}>
+                              <Bar dataKey="adminRejected" name="Admin Rejected" stackId="records" fill="#dc2626" style={{ cursor: 'pointer' }} onClick={(entry: unknown) => openBranchWorkflowDetails(entry, 'adminRejected')} />
+                              <Bar dataKey="headOfficeRejected" name="Head Office Rejected" stackId="records" fill="#9333ea" style={{ cursor: 'pointer' }} onClick={(entry: unknown) => openBranchWorkflowDetails(entry, 'headOfficeRejected')}>
                                 <LabelList
                                   dataKey="stackTotal"
                                   position="top"
